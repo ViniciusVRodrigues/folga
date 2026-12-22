@@ -3,7 +3,7 @@
 Dê folga ao seu disco. O **folga** é um app local para Windows que mostra o que pesa no disco e ajuda a liberar espaço com segurança: arquivos temporários, caches de shader da placa de vídeo, caches de navegador e de apps, lixo de desenvolvimento (`node_modules`, `dist`, `target`, caches de npm/pip/NuGet…), jogos parados e arquivos grandes.
 
 - **Roda só no seu PC.** O servidor escuta apenas em `127.0.0.1`, protegido por um token aleatório. Sem telemetria e sem chamadas de rede.
-- **Nada apaga sozinho.** Você marca o que quer limpar e confirma. Por padrão, tudo vai para a Lixeira. Apagar de vez só existe para itens que se refazem sozinhos, e também pede confirmação.
+- **Nada apaga sozinho, salvo o modo automático que você liga.** Na tela, você marca o que quer limpar e confirma. Por padrão, tudo vai para a Lixeira. Apagar de vez só existe para itens que se refazem sozinhos, e também pede confirmação.
 - **Explica cada item:** o que é, quanto ocupa, o risco e o que acontece depois de limpar.
 - **Caches de navegadores e apps, e do Windows.** Chrome, Edge, Brave, Vivaldi, Chromium, Opera e Firefox (só cache, nunca cookies, senhas ou histórico), apps com Chromium embutido (Cursor, GitHub Desktop e outros), cache da Otimização de Entrega e downloads do Windows Update (o app para e religa o Windows Update, como a Microsoft documenta).
 - **Pastas do sistema são protegidas.** O app nunca roda como administrador. Itens que exigem administrador passam pelo UAC do Windows com um script fixo que você vê antes.
@@ -26,6 +26,77 @@ npm install
 npm start
 ```
 O navegador abre sozinho em `http://127.0.0.1:<porta>`. Para escolher a porta: `npm start -- --port 4711`. Para não abrir o navegador: `--no-open`.
+
+## Modo automático (opcional)
+`folga auto` roda sem tela, para uma tarefa agendada, e mantém uma meta de espaço livre no disco do sistema.
+
+**Liga de propósito.** Sem o arquivo `%APPDATA%\folga\auto.json`, ele não faz nada. Com o arquivo, só simula até você pôr `"remover": true`.
+
+**O que ele limpa:**
+- **Worktrees git**, só quando todas as regras valem:
+  - o status está limpo;
+  - tudo o que o worktree tem já está na branch principal, inclusive por merge squash;
+  - está parado há `diasParado` dias;
+  - nenhum programa está com arquivo aberto ou diretório atual dentro dele;
+  - nenhum arquivo ignorado é daqueles que não se refazem (`.env`, chaves, gravações);
+  - nenhum outro worktree aponta para dentro dele com junção.
+
+  A remoção é `git worktree remove` sem `--force`, e a branch fica. HEAD solto com commit fora de qualquer branch ganha antes a branch `guarda/<pasta>`.
+- **Lixo que se refaz sozinho:**
+  - itens parados no Temp;
+  - caches de ferramentas de teste;
+  - `docker image/builder/volume prune`, que por padrão nunca toca em volume nomeado (o `volume prune` só roda no Docker Engine 23 ou mais novo).
+
+  Com `"docker"` na configuração, a limpeza do Docker vai além:
+  - `"imagens": "sem-uso"` tira toda imagem sem contêiner, também as que têm nome, e todo o cache de build (o que tem mais de 24 h);
+  - `"volumes": [{ "padrao": "teste-*_*", "dias": 7 }]` tira volumes nomeados desse padrão quando foram criados há mais de `dias` dias e nenhum contêiner os usa; contêiner parado há mais de `dias` dias que prende o volume sai junto, inteiro (com os outros volumes dele presos só a ele ficando soltos);
+  - `"proteger"` lista nomes de volume e contêiner que nunca saem. Volume de contêiner rodando nunca sai.
+- **Instaladores e artefatos de build** (`artefatos`), somando as pastas de cada regra. Arquivo mexido na última hora (build em andamento) fica e não conta. Dos outros, ficam os `manter` mais novos, e os demais com mais de `dias` dias vão para a Lixeira (`"acao": "lixeira"`) ou só entram no aviso (`"avisar"`). A Lixeira só devolve o espaço quando é esvaziada.
+
+  Abaixo da meta, entram também o cache do npm, os caches antigos do Gradle e os dumps de travamento.
+
+**Quando ele avisa.** Só quando a decisão é sua:
+- o espaço continua crítico depois da limpeza;
+- o disco perdeu mais de 20 GB em 24 h;
+- um worktree ficou só por arquivo que não se refaz;
+- o disco do Docker está grande;
+- há instaladores antigos.
+
+O mesmo aviso não se repete em 24 h.
+
+**Registro.** Fica em `%LOCALAPPDATA%\folga\auto`:
+- `acoes.jsonl`, com tudo o que saiu;
+- `relatorio.md`, com a última execução;
+- `historico.csv`, com o espaço livre por execução;
+- `tamanhos.csv`, com o tamanho de cada subpasta das pastas em `"medir"`. O relatório mostra o que mais cresceu desde a execução anterior.
+
+Exemplo de `auto.json`:
+```json
+{
+  "raizes": ["C:\\code"],
+  "excluir": [],
+  "metaLivreGB": 80,
+  "criticoGB": 30,
+  "diasParado": 3,
+  "remover": false,
+  "artefatos": [{ "pastas": ["C:\\code\\app\\instaladores"], "extensao": "msi", "manter": 3, "dias": 14, "acao": "avisar" }],
+  "medir": ["C:\\code"],
+  "docker": { "imagens": "soltas", "volumes": [], "proteger": [] }
+}
+```
+
+Para simular uma vez, sem apagar nada, mesmo com `remover`:
+```bash
+node bin/folga.js auto --simular
+```
+
+Para agendar a cada 4 horas e no logon, sem administrador, troque o caminho do `node` e do folga:
+```powershell
+$a = New-ScheduledTaskAction -Execute "C:\Program Files\nodejs\node.exe" -Argument '"C:\code\folga\bin\folga.js" auto'
+$t = @((New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 4)), (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME))
+Register-ScheduledTask -TaskName "folga auto" -Action $a -Trigger $t -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries)
+```
+Compactar o disco virtual do Docker/WSL pede administrador, e o folga nunca roda elevado: ele só avisa.
 
 ## Testes
 ```bash

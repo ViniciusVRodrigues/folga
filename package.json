@@ -1,7 +1,7 @@
 {
   "name": "folga",
   "version": "0.1.0",
-  "description": "Veja o que pesa no disco do Windows e libere espaço com segurança: caches, Temp, shaders, lixo de dev e mais. Tudo local, nada apaga sem confirmação.",
+  "description": "Veja o que pesa no disco do Windows e libere espaço com segurança: caches, Temp, shaders, lixo de dev e mais. Tudo local; nada apaga sem confirmação, salvo o modo automático que você liga.",
   "type": "module",
   "bin": {
     "folga": "bin/folga.js"
