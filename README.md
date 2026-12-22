@@ -49,7 +49,7 @@ O navegador abre sozinho em `http://127.0.0.1:<porta>`. Para escolher a porta: `
 
   Com `"docker"` na configuração, a limpeza do Docker vai além:
   - `"imagens": "sem-uso"` tira toda imagem sem contêiner, também as que têm nome, e todo o cache de build (o que tem mais de 24 h);
-  - `"volumes": [{ "padrao": "teste-*_*", "dias": 7 }]` tira volumes nomeados desse padrão quando foram criados há mais de `dias` dias e nenhum contêiner os usa; contêiner parado há mais de `dias` dias que prende o volume sai junto;
+  - `"volumes": [{ "padrao": "teste-*_*", "dias": 7 }]` tira volumes nomeados desse padrão quando foram criados há mais de `dias` dias e nenhum contêiner os usa; contêiner parado há mais de `dias` dias que prende o volume sai junto, inteiro (com os outros volumes dele presos só a ele ficando soltos);
   - `"proteger"` lista nomes de volume e contêiner que nunca saem. Volume de contêiner rodando nunca sai.
 - **Instaladores e artefatos de build** (`artefatos`), somando as pastas de cada regra. Arquivo mexido na última hora (build em andamento) fica e não conta. Dos outros, ficam os `manter` mais novos, e os demais com mais de `dias` dias vão para a Lixeira (`"acao": "lixeira"`) ou só entram no aviso (`"avisar"`). A Lixeira só devolve o espaço quando é esvaziada.
 

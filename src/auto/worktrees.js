@@ -213,7 +213,10 @@ async function evaluate(wt, repo, ctx) {
   const stay = (reason, extra) => Object.assign(o, { decision: 'fica', reason }, extra);
   if (ctx.excluir.some((x) => isInside(o.path, x)) || !ctx.roots.some((r) => isInside(o.path, r)) || protectedReason(o.path)) return stay('excluido');
   if (wt.locked) return stay('travado');
-  if (!fs.existsSync(o.path)) return Object.assign(o, { decision: 'candidato', reason: 'sumiu', bytes: 0 });
+  if (!fs.existsSync(o.path)) {
+    // só o git marcar como podável conta (um disco fora do ar por um instante não basta)
+    return wt.prunable ? Object.assign(o, { decision: 'candidato', reason: 'sumiu', bytes: 0 }) : stay('inacessivel');
+  }
   try { if (key(fs.realpathSync.native(o.path)) !== key(o.path)) return stay('link-no-caminho'); } catch { return stay('erro-caminho'); }
   let st;
   try { st = await statusOf(o.path); } catch { return stay('erro-git'); }

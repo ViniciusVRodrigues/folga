@@ -93,7 +93,7 @@ export async function runDocker(cfg = {}, { remover, now = Date.now(), record, d
   let major = 0;
   try { major = parseInt(await docker(['version', '--format', '{{.Server.Version}}']), 10) || 0; } catch { /* sem versão */ }
   if (major >= 23) cmds.push(['volume', 'prune', '-f']);
-  else record({ tipo: 'docker', caminho: 'docker volume prune -f', resultado: 'pulado:versao-antiga' });
+  else record({ tipo: 'docker', caminho: 'docker volume prune -f', resultado: major ? 'pulado:versao-antiga' : 'pulado:sem-versao' });
   for (const args of cmds) {
     if (!remover) { record({ tipo: 'docker', caminho: `docker ${args.join(' ')}`, resultado: 'simulado' }); continue; }
     try {
