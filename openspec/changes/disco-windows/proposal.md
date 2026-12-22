@@ -13,6 +13,7 @@ O catálogo já limpa Temp, Prefetch, downloads do Windows Update e um cache por
 - **Aplicativos.** Detector de apps com Chromium embutido: toda pasta de Roaming ou Local com `Code Cache` e `GPUCache` vira "Cache de <app>", só com `Cache`, `Code Cache`, `GPUCache`, `Dawn*Cache`, `GrShaderCache`, `ShaderCache` e `CachedData`. Pastas que um item fixo já cobre (Discord, VS Code) não aparecem duas vezes. Novos itens fixos: cache do navegador da Steam (`htmlcache\Default\{Cache,Code Cache,GPUCache}`, sem os cookies de login que ficam ao lado) e `INetCache` do Windows.
 
 ## Fora do escopo (ficam de fora de propósito)
+- `WebStorage` e `Service Worker\Database`: o item "dados de sites offline" (que já existia) passa a limpar só `Service Worker\CacheStorage` e `ScriptCache`; `WebStorage` saiu porque guarda dados dos sites.
 - Cookies, senhas, histórico, sessões, favoritos, `Network`, `Local Storage`, `IndexedDB`, `Session Storage`, `Partitions`, `Snapshots` (cópia do perfil), `Extensions`, `blob_storage`, `File System`: nunca entram em item de limpeza.
 - `component_crx_cache` e `extensions_crx_cache` dos navegadores: se refazem, mas na dúvida ficam de fora.
 - Versões antigas do GitHub Desktop (`app-*`) e `Package Cache`: não são cache.

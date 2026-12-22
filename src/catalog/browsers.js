@@ -22,7 +22,8 @@ const OPERA = [
 export const CHROMIUM_CACHE_DIRS = ['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'DawnCache', 'Media Cache'];
 /** Caches de shader que ficam na raiz de "User Data", comuns a todos os perfis. */
 const CHROMIUM_ROOT_CACHE_DIRS = ['ShaderCache', 'GrShaderCache', 'GraphiteDawnCache'];
-const SITE_DIRS = ['Service Worker', 'WebStorage'];
+/** Só o cache dos service workers (páginas e scripts offline). WebStorage, IndexedDB e Local Storage são dados dos sites: ficam de fora. */
+const SITE_DIRS = [j('Service Worker', 'CacheStorage'), j('Service Worker', 'ScriptCache')];
 /** Perfil do Firefox em Local: só cache (cookies e senhas ficam no perfil de Roaming). */
 const FIREFOX_CACHE_DIRS = ['cache2', 'startupCache', 'shader-cache', 'thumbnails', 'jumpListCache'];
 
@@ -74,8 +75,8 @@ async function chromiumItems(L, b) {
         items.push(makeItem({
           id: dynId(`browsers.${b.key}.sitedata`, prof), category: 'browsers', group: b.name,
           name: `${b.name} (${pname}): dados de sites offline`,
-          whatItIs: 'Dados que sites guardam no navegador para funcionar offline e abrir rápido (Service Worker e WebStorage).',
-          afterCleaning: 'Alguns sites perdem dados salvos localmente e funcionam sem internet só depois de abrir de novo. Senhas e cookies não são tocados.',
+          whatItIs: 'Cópias que sites guardam no navegador para funcionar offline e abrir rápido (cache dos service workers).',
+          afterCleaning: 'Alguns sites voltam a baixar o que guardavam para funcionar sem internet. Senhas, cookies e dados salvos pelos sites (como o Local Storage) não são tocados.',
           risk: 'medium', action: 'clean', method: 'trash-contents', regenerable: false, preselect: false,
           paths: site, roots: [prof], size: sm.size, unreadable: sm.unreadable > 0,
         }));

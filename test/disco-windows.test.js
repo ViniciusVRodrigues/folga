@@ -150,15 +150,17 @@ test('limpar todos os caches seguros de navegadores e apps apaga o cache e nunca
   for (const f of keep) assert.ok(fs.existsSync(f), `não podia sair: ${f}`);
 });
 
-test('dados de sites offline (Service Worker) ficam num item médio à parte, sem cookies', async () => {
-  const sw = put(path.join(LA, 'Google', 'Chrome', 'User Data', 'Default', 'Service Worker', 'CacheStorage', 's'));
-  const cookies = path.join(LA, 'Google', 'Chrome', 'User Data', 'Default', 'Network', 'Cookies');
-  fs.mkdirSync(path.dirname(cookies), { recursive: true }); fs.writeFileSync(cookies, 'x');
+test('cache de service workers é um item médio à parte; WebStorage, banco dos workers e cookies ficam', async () => {
+  const prof = path.join(LA, 'Google', 'Chrome', 'User Data', 'Default');
+  const gone = [put(path.join(prof, 'Service Worker', 'CacheStorage', 's')), put(path.join(prof, 'Service Worker', 'ScriptCache', 's'))];
+  const stay = [put(path.join(prof, 'Service Worker', 'Database', 'd')), put(path.join(prof, 'WebStorage', 'w')), put(path.join(prof, 'Network', 'Cookies'))];
   const items = await refresh();
   const site = items.find((i) => i.id.startsWith('browsers.chrome.sitedata:'));
   assert.equal(site.risk, 'medium');
-  assert.ok(fs.existsSync(sw));
-  assert.ok(fs.existsSync(cookies));
+  assert.equal(site.preselect, false);
+  await clean([site.id]);
+  for (const f of gone) assert.ok(!fs.existsSync(f), f);
+  for (const f of stay) assert.ok(fs.existsSync(f), f);
 });
 
 test('Otimização de Entrega: item de admin medido pelo próprio Windows, limpo pelo cmdlet oficial', async () => {
