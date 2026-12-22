@@ -16,3 +16,9 @@
 - [x] 3.3 qa-senior: aprovado, sugestões aplicadas e teste da área verde
 - [ ] 3.4 Suíte completa (verificador, pela fila) e ux-ui em validação: interrompidas, refazer
 - [ ] 3.5 PR, merge e arquivar a change
+
+## 4. Na minha vez (depois do lote das telas e do FOLGA-4)
+- [ ] 4.1 Rebasear em `main`
+- [ ] 4.2 Sem layout de celular: tirar o menu "Mais" (`web/views/more.js`, rota `more`, `nav.more`, `MORE`), pôr a tela como item normal do menu lateral e tirar o requisito da spec, da proposta e do design
+- [ ] 4.3 Passar a tela pela `tela-enxuta` e pelo `design-visual.md`
+- [ ] 4.4 Conferir a 1280 px e, só para ver se nada quebra, a 640 px; depois suíte pela fila e `entregar`
