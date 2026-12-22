@@ -98,15 +98,20 @@ ctx.render = ({ focus = false } = {}) => {
   const el = views[route]();
   clear(mainEl).append(el);
   const title = el.querySelector('#view-title');
-  document.title = (title ? title.textContent + ' · ' : '') + t('app.title');
+  document.title = (title ? title.textContent + ' - ' : '') + t('app.title');
   renderNav();
   if (focus && title) title.focus({ preventScroll: false });
   if (focus) window.scrollTo(0, 0);
 };
 
+// A pasta aberta no mapa fica no estado do histórico, não na URL: o caminho traz o nome do usuário.
+function restoreFolder() {
+  if (history.state?.mapPath) ctx.state.mapPath = history.state.mapPath;
+}
+
 function onRoute() {
   Object.assign(ctx.state, parseRoute());
-  if (ctx.state.route === 'map') ctx.syncScan();
+  if (ctx.state.route === 'map') { restoreFolder(); ctx.syncScan(); }
   ctx.render({ focus: true });
 }
 
@@ -360,6 +365,7 @@ function start() {
   window.addEventListener('hashchange', onRoute);
   api.events(onEvent);
   Object.assign(ctx.state, parseRoute());
+  restoreFolder();
   ctx.render();
   ctx.updateSelBar();
   ctx.refreshDrives();

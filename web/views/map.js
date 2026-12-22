@@ -73,11 +73,13 @@ function done(ctx, root) {
   ctx.cleanups.push(() => { mounted = false; });
 
   let firstLoad = true;
-  async function load(path) {
+  async function load(path, fromHistory = false) {
     try {
       const data = await ctx.api.tree(path, LIMIT);
       if (!mounted) return;
       cur.data = data; cur.path = data.path; ctx.state.mapPath = data.path; cur.active = null;
+      if (firstLoad) history.replaceState({ mapPath: data.path }, '');
+      else if (!fromHistory) history.pushState({ mapPath: data.path }, '');
       draw();
       // depois de entrar ou subir (teclado ou clique), o foco vai para o item ativo da nova pasta
       if (!firstLoad) (cur.view === 'map' ? body.querySelector('g.tile[tabindex="0"]') : body.querySelector('.row[tabindex="0"]'))?.focus({ preventScroll: true });
@@ -85,6 +87,8 @@ function done(ctx, root) {
     } catch (e) {
       if (!mounted) return;
       if (e.code === 'NO_SCAN') { scan.status = 'idle'; ctx.render(); return; }
+      // pasta de uma varredura anterior, vinda do histórico
+      if (e.code === 'NOT_FOUND' && path !== scan.rootPath) { load(scan.rootPath, true); return; }
       clear(body).append(h('p', { class: 'error', role: 'alert' }, e.message));
     }
   }
@@ -232,6 +236,10 @@ function done(ctx, root) {
     if (!entries.length) return;
     cur.active = cur.active || entries[0].path;
   }
+
+  const onPop = (e) => { if (e.state?.mapPath && e.state.mapPath !== cur.path) load(e.state.mapPath, true); };
+  window.addEventListener('popstate', onPop);
+  ctx.cleanups.push(() => window.removeEventListener('popstate', onPop));
 
   load(cur.path);
   return root;

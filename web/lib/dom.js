@@ -45,6 +45,7 @@ const PATHS = {
   copy: ['M9 9h11v11H9z', 'M5 15V4h11'],
   external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v6H4V6h6'],
   up: ['M12 19V6', 'M6 11l6-6 6 6'],
+  next: ['M9 5l7 7-7 7'],
   refresh: ['M20 11a8 8 0 10-2.3 6.3', 'M20 4v7h-7'],
   x: ['M6 6l12 12', 'M18 6L6 18'],
   home: ['M3 11l9-7 9 7', 'M5 10v10h14V10'],

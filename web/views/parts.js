@@ -59,6 +59,7 @@ export function detailsBlock(item) {
   return h('details', { class: 'more' },
     h('summary', null, t('item.details')),
     h('div', { class: 'more-body' },
+      h('p', { class: 'small' }, h('strong', null, t('item.whatLabel') + ' '), item.whatItIs),
       h('p', { class: 'muted small' }, t('item.pathsLabel')),
       h('ul', { class: 'paths' }, (item.paths || []).map((p) => h('li', null, h('code', { class: 'path-full' }, p)))),
       item.inUseBy?.length ? h('p', { class: 'small' }, t('item.inUseBy', { apps: item.inUseBy.join(', '), n: item.inUseBy.length })) : null,
@@ -75,7 +76,7 @@ function checkbox(ctx, item) {
   return h('label', { class: 'chk-wrap', for: id }, input, h('span', { class: 'sr' }, t('item.select', { name: item.name })));
 }
 
-/** Card de CleanupItem com os 4 campos: o quê, depois de limpar, risco e tamanho. */
+/** Card de CleanupItem: tamanho, risco e o que se perde ao limpar; o que é e os caminhos ficam em Detalhes. */
 export function itemCard(ctx, item) {
   const selectable = isSelectable(item);
   const last = lastUsedLine(item);
@@ -87,23 +88,19 @@ export function itemCard(ctx, item) {
       title,
       h('span', { class: 'num' }, formatBytes(item.size))),
     h('div', { class: 'item-badges' }, riskBadge(item.risk), item.needsAdmin ? adminChip() : null, last ? h('span', { class: 'muted small' }, last) : null),
-    h('p', { class: 'item-text' }, h('strong', null, t('item.whatLabel') + ' '), item.whatItIs),
     h('p', { class: 'item-text' }, h('strong', null, t('item.afterLabel') + ' '), item.afterCleaning),
     guided ? h('div', { class: 'item-actions' }, guidedActions(ctx, item), stepsDetails(item)) : null,
     detailsBlock(item));
 }
 
 export function categoryRows(ctx, categories) {
-  const max = Math.max(1, ...categories.map((c) => c.size));
-  return h('ul', { class: 'cat-list' }, categories.map((c) => h('li', { class: 'cat-row' },
-    h('a', { class: 'cat-link', href: '#/cat/' + c.id },
-      h('span', { class: 'cat-name' }, c.name),
-      h('span', { class: 'num' }, formatBytes(c.size)),
-      h('span', { class: 'bar', 'aria-hidden': 'true', vars: { '--pct': Math.max(2, (c.size / max) * 100) + '%' } }, h('span', { class: 'bar-fill' }))),
-    h('span', { class: 'chips' },
-      c.counts.safe ? h('span', { class: 'chip chip-safe' }, icon('check-circle'), t('chip.safe', { n: c.counts.safe })) : null,
+  return h('ul', { class: 'cat-list' }, categories.map((c) => h('li', null, h('a', { class: 'cat-row', href: '#/cat/' + c.id },
+    h('span', { class: 'cat-name' }, c.name),
+    h('span', { class: 'num' }, formatBytes(c.size)),
+    icon('next'),
+    c.counts.admin || c.counts.decision ? h('span', { class: 'chips' },
       c.counts.admin ? h('span', { class: 'chip chip-admin' }, icon('shield'), t('chip.admin', { n: c.counts.admin })) : null,
-      c.counts.decision ? h('span', { class: 'chip chip-decision' }, icon('alert-triangle'), t('chip.decision', { n: c.counts.decision })) : null))));
+      c.counts.decision ? h('span', { class: 'chip chip-decision' }, icon('alert-triangle'), t('chip.decision', { n: c.counts.decision })) : null) : null))));
 }
 
 /** Faixa "Medindo… N de M" com barra. Atualizada por ctx.updateMeasure sem redesenhar a tela. */
