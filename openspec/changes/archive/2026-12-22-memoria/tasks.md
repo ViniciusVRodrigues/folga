@@ -5,4 +5,4 @@
 - [x] 3. Recomendações de WSL, Docker e paginação
 - [x] 4. Tela Memória, mock e textos; barra inferior que aguenta 7 itens
 - [x] 5. README e specs
-- [ ] 6. QA, prints em 390 e 1280 px, PR e merge
+- [x] 6. QA, prints em 390 e 1280 px, PR e merge

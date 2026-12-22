@@ -97,6 +97,7 @@ $t = @((New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-T
 Register-ScheduledTask -TaskName "folga auto" -Action $a -Trigger $t -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries)
 ```
 Compactar o disco virtual do Docker/WSL pede administrador, e o folga nunca roda elevado: ele só avisa.
+
 ## Memória
 A tela **Memória** mostra o que segura a memória do PC e o que dá para aliviar:
 - **Memória prometida (commit) e RAM**, com o limite, o pico e os programas que mais usam.
