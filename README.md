@@ -107,6 +107,15 @@ A tela **Memória** mostra o que segura a memória do PC e o que dá para alivia
 - **Servidores de desenvolvimento abertos** (Node, Vite, Java, Python e outros que escutam uma porta), com pasta, porta e há quanto tempo estão abertos. Você encerra um a um, com confirmação. Processos do sistema, do Claude, do Docker e do próprio folga nunca são oferecidos, e um servidor aberto por uma sessão do Claude ainda ativa aparece travado.
 - **WSL e Docker e arquivo de paginação:** teto, uso e recomendação, só como orientação. O folga mostra os passos e o texto para copiar, e nunca altera o `.wslconfig` nem a paginação.
 
+## Inicialização
+A tela **Inicialização** mostra o que abre com o Windows e o que fica em segundo plano: programas, pasta Inicializar, aplicativos da Store, tarefas agendadas no logon e serviços que não são da Microsoft. Cada item diz o que é, de quem é, quanta memória usa agora e o que muda ao desligar.
+
+- **Você desliga e religa um item por vez,** sempre com confirmação. É o mesmo interruptor do Gerenciador de Tarefas: nada é apagado, o programa aberto não fecha e a mudança vale a partir da próxima entrada no Windows.
+- **Só o que é seu muda pelo app.** Itens de todos os usuários, tarefas e serviços vêm com os passos para fazer no Windows.
+- **Antivírus e outras proteções** nunca são sugeridos para desligar.
+
+Abra o folga por um terminal comum. Dentro de um aplicativo empacotado (MSIX), o Windows guarda as mudanças do registro numa cópia só daquele aplicativo, e o item continua como estava.
+
 ## Testes
 ```bash
 npm test

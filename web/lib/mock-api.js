@@ -1,6 +1,7 @@
 // API de mentira para desenvolver e testar a UI sem o servidor (?mock=1).
 // Fixtures tiradas do raio-x real do PC: C: com 953 GB e 16 GB livres.
 import { ApiError } from './api.js';
+import { createStartupMock } from './mock-startup.js';
 
 export const MB = 1024 ** 2;
 export const GB = 1024 ** 3;
@@ -239,6 +240,7 @@ export function createMockApi({ delay = 120, adminDeclined = false } = {}) {
 
   return {
     mock: true,
+    ...createStartupMock(),
     async drives() {
       return wait({ drives: drives(), home: HOME, shortcuts: [
         { label: 'Home', path: HOME }, { label: 'Downloads', path: HOME + '\\Downloads' },
