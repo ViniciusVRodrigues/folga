@@ -19,4 +19,4 @@
 - [x] 4.3 Medição neste PC, README, specs
 
 ## 5. Entrega
-- [ ] 5.1 verificador, qa-senior, PR (`Closes #7`), merge, arquivar a change
+- [x] 5.1 verificador, qa-senior, PR (`Closes #7`), merge, arquivar a change
