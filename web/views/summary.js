@@ -57,14 +57,3 @@ export function driveCard(ctx, d) {
     h('span', { class: 'bar', 'aria-hidden': 'true', vars: { '--pct': (d.total ? (used / d.total) * 100 : 0) + '%' } }, h('span', { class: 'bar-fill' })),
     h('button', { class: 'btn', type: 'button', onclick: () => ctx.startScan(d.root) }, icon('search'), t('summary.scanDrive', { drive: d.root.slice(0, 2) })));
 }
-
-export function renderCleanupHome(ctx) {
-  const data = ctx.state.cleanup;
-  const root = h('section', { class: 'view', 'aria-labelledby': 'view-title' });
-  root.append(h('h1', { id: 'view-title', tabindex: '-1' }, t('nav.cleanup')));
-  if (!data) { root.append(measureBanner(ctx)); return root; }
-  const cats = data.categories.filter((c) => c.items.length);
-  root.append(cats.length ? categoryRows(ctx, cats) : h('p', { class: 'muted' }, t('summary.nothing')));
-  root.append(h('p', null, h('a', { class: 'btn', href: '#/large' }, icon('file'), t('nav.large'))));
-  return root;
-}
