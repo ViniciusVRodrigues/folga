@@ -49,6 +49,13 @@ export const STATIC_DEFS = [
     roots: (L) => [j(L.localAppData, 'Microsoft', 'Windows', 'Explorer')],
   },
   {
+    id: 'system.inetcache', category: 'system', group: 'Windows', name: 'Cache de internet do Windows (INetCache)',
+    whatItIs: 'Cópias de páginas e arquivos que o Windows e alguns programas antigos guardam ao abrir endereços da web.',
+    afterCleaning: 'Nada muda no uso. O Windows e os programas recriam o que precisarem.',
+    risk: 'low', action: 'clean', method: 'trash-contents', regenerable: true, preselect: true,
+    paths: (L) => [j(L.localAppData, 'Microsoft', 'Windows', 'INetCache')],
+  },
+  {
     id: 'system.recycle-bin', category: 'system', group: 'Lixeira', name: 'Lixeira',
     whatItIs: 'Arquivos que você já apagou e que ainda podem ser restaurados.',
     afterCleaning: 'Esses arquivos deixam de poder ser restaurados.',
@@ -75,9 +82,16 @@ export const STATIC_DEFS = [
   {
     id: 'system.windows-update', category: 'system', group: 'Windows', name: 'Downloads do Windows Update',
     whatItIs: 'Atualizações do Windows já baixadas e guardadas antes de instalar.',
-    afterCleaning: 'Se faltar algo, o Windows Update baixa de novo. Pede permissão de administrador.',
-    risk: 'low', action: 'admin', method: 'admin-contents', regenerable: true, preselect: false,
+    afterCleaning: 'Se faltar algo, o Windows Update baixa de novo. Para limpar, o app para o Windows Update e o Serviço de Transferência Inteligente (BITS) e liga de novo no fim. Pede permissão de administrador.',
+    risk: 'low', action: 'admin', method: 'admin-contents', adminTask: 'windows-update', regenerable: true, preselect: false,
     paths: (L) => [j(L.windir, 'SoftwareDistribution', 'Download')],
+  },
+  {
+    id: 'system.delivery-optimization', category: 'system', group: 'Windows', name: 'Otimização de Entrega do Windows (cache)',
+    whatItIs: 'Cópias de atualizações e de apps da Microsoft Store que o Windows guarda para instalar mais rápido e dividir com outros PCs.',
+    afterCleaning: 'Nada muda no uso. O Windows baixa de novo o que precisar. A limpeza usa o comando oficial da Microsoft e pede permissão de administrador.',
+    risk: 'low', action: 'admin', method: 'admin-task', adminTask: 'delivery-optimization', regenerable: true, preselect: false,
+    paths: () => [],
   },
   {
     id: 'system.prefetch', category: 'system', group: 'Windows', name: 'Prefetch',
@@ -137,6 +151,14 @@ export const STATIC_DEFS = [
       const pk = await listDirs(j(L.localAppData, 'Packages'), (n) => /^SpotifyAB\.SpotifyMusic_/i.test(n));
       return [j(L.localAppData, 'Spotify', 'Data'), j(L.localAppData, 'Spotify', 'Storage'), ...pk.map((p) => j(p, 'LocalCache', 'Spotify', 'Data'))];
     },
+  },
+  {
+    id: 'apps.steam-htmlcache', category: 'apps', group: 'Steam', name: 'Cache do navegador da Steam',
+    whatItIs: 'Páginas e imagens da loja e da comunidade que a Steam guarda para abrir mais rápido.',
+    afterCleaning: CACHE_AFTER + ' Seu login e seus jogos não são tocados.',
+    risk: 'low', action: 'clean', method: 'trash-contents', regenerable: true, preselect: true,
+    // a pasta htmlcache também guarda cookies de login: só estas subpastas de cache
+    paths: (L) => ['Cache', 'Code Cache', 'GPUCache'].map((d) => j(L.localAppData, 'Steam', 'htmlcache', 'Default', d)),
   },
   {
     id: 'apps.teams', category: 'apps', group: 'Teams', name: 'Cache do Teams',

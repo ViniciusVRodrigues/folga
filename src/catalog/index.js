@@ -5,9 +5,10 @@ import { knownLocations as winLocations } from '../platform/win32.js';
 import { CATEGORIES, STATIC_DEFS } from './defs.js';
 import { measure, makeItem, isDir, pathKey, detectorSignal } from './util.js';
 import { scanDevRoots, projectItems, fileItems, scanFiles } from './dev.js';
-import {
-  browserItems, BROWSER_GROUPS, steamLibrariesOf, steamGames, steamShaderItem, downloadItems, vhdxItems,
-} from './detectors.js';
+import { steamLibrariesOf, steamGames, steamShaderItem, downloadItems, vhdxItems } from './detectors.js';
+import { browserItems, BROWSER_GROUPS, electronAppItems, ELECTRON_GROUP } from './browsers.js';
+import { adminTaskSize } from '../clean/admin.js';
+import { run } from '../clean/exec.js';
 
 const j = path.join;
 export { CATEGORIES };
@@ -25,7 +26,12 @@ async function resolve(v, L) {
   return typeof v === 'function' ? v(L) : v;
 }
 
-async function staticItem(def, L) {
+async function staticItem(def, L, exec) {
+  if (def.adminTask && def.method === 'admin-task') {
+    // sem pasta lida pelo app: o tamanho vem do próprio Windows (sem exec, como nos testes, não há medição)
+    const size = exec ? await adminTaskSize(def.adminTask, exec) : null;
+    return size ? [makeItem({ ...def, paths: [], roots: [], size })] : [];
+  }
   const paths = (await resolve(def.paths, L)) || [];
   if (!paths.length) return [];
   const m = await measure(paths, { budgetMs: def.budgetMs });
@@ -48,9 +54,20 @@ export async function runCatalog(opts = {}) {
     j(L.appData, 'Code', 'User', 'workspaceStorage'),
   ];
 
+  // Em máquina real o Windows informa o cache da Otimização de Entrega; com ambiente injetado só se `exec` vier junto.
+  const exec = opts.exec || (opts.env ? null : run);
   const detectors = []; // { category, groups[], run }
-  for (const def of STATIC_DEFS) detectors.push({ category: def.category, groups: [def.group], run: () => staticItem(def, L) });
+  for (const def of STATIC_DEFS) detectors.push({ category: def.category, groups: [def.group], run: () => staticItem(def, L, exec) });
   detectors.push({ category: 'browsers', groups: BROWSER_GROUPS, run: () => browserItems(L) });
+  detectors.push({
+    category: 'apps', groups: [ELECTRON_GROUP],
+    run: async () => {
+      // pastas que itens fixos já listam não entram de novo
+      const known = new Set();
+      for (const def of STATIC_DEFS) if (def.category === 'apps') for (const p of (await resolve(def.paths, L)) || []) known.add(pathKey(p));
+      return electronAppItems(L, known);
+    },
+  });
   const libsP = steamLibrariesOf(L, opts.steamRoots);
   detectors.push({ category: 'games', groups: ['Steam'], run: async () => steamGames(await libsP) });
   detectors.push({ category: 'graphics', groups: ['Steam'], run: async () => steamShaderItem(await libsP) });
@@ -148,7 +165,7 @@ export function buildCleanupMap(items) {
   const map = new Map();
   for (const it of items) {
     map.set(it.id, {
-      paths: it.paths, roots: it.roots, method: it.method, command: it.command,
+      paths: it.paths, roots: it.roots, method: it.method, command: it.command, adminTask: it.adminTask,
       action: it.action, needsAdmin: it.needsAdmin, regenerable: it.regenerable, size: it.size,
     });
   }

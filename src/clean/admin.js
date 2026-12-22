@@ -15,13 +15,48 @@ function adminAllowed(p, env) {
 }
 
 /**
- * Monta o script PowerShell só com caminhos fixos do catálogo. `entries` = [{ id, paths }].
- * Lança se algum caminho não for uma das pastas de admin permitidas.
+ * Tarefas de admin com texto fixo, escolhidas pelo catálogo (nunca pelo cliente). Fonte: documentação da Microsoft
+ * (https://learn.microsoft.com/en-us/windows/deployment/do/waas-delivery-optimization-monitor e
+ * https://learn.microsoft.com/en-us/troubleshoot/windows-client/installing-updates-features-roles/additional-resources-for-windows-update).
+ * - `services`: serviços parados antes de limpar as pastas do item e religados depois (mesmo se a limpeza falhar).
+ * - `command`: o item não tem pasta lida pelo app; a limpeza é o cmdlet oficial.
+ */
+export const ADMIN_TASKS = {
+  'windows-update': { services: ['wuauserv', 'bits'] },
+  'delivery-optimization': { command: 'Delete-DeliveryOptimizationCache -Force -ErrorAction Continue' },
+};
+
+const SIZE_SCRIPT = '(Get-DeliveryOptimizationPerfSnap -WarningAction SilentlyContinue).CacheSizeBytes';
+
+/** Tamanho que o Windows informa para o cache de uma tarefa de admin (sem elevar). null se não der para saber. */
+export async function adminTaskSize(task, exec = run) {
+  if (task !== 'delivery-optimization') return null;
+  try {
+    const out = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SIZE_SCRIPT], { timeout: 30000 });
+    const n = Number.parseInt(String(out.stdout).trim(), 10);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  } catch { return null; }
+}
+
+/**
+ * Monta o script PowerShell só com caminhos fixos do catálogo. `entries` = [{ id, paths, task? }].
+ * Lança se algum caminho não for uma das pastas de admin permitidas ou se a tarefa não existir.
  */
 export function buildAdminScript(entries, { env } = {}) {
   const lines = ["$ErrorActionPreference = 'Continue'", ''];
   for (const e of [...entries].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const task = e.task == null ? null : ADMIN_TASKS[e.task];
+    if (e.task != null && !Object.hasOwn(ADMIN_TASKS, e.task)) throw new Error(`Tarefa não permitida para admin: ${e.task}`);
     lines.push(`# ${e.id}`);
+    const svc = task?.services;
+    if (svc) {
+      lines.push(
+        `$running = @(@(${svc.map(q).join(', ')}) | Where-Object { (Get-Service -Name $_ -ErrorAction SilentlyContinue).Status -eq 'Running' })`,
+        'try {',
+        '  foreach ($s in $running) { Stop-Service -Name $s -Force -ErrorAction Continue }',
+      );
+    }
+    if (task?.command) lines.push(task.command);
     for (const p of e.paths) {
       if (!adminAllowed(p, env)) throw new Error(`Caminho não permitido para admin: ${p}`);
       lines.push(
@@ -34,6 +69,13 @@ export function buildAdminScript(entries, { env } = {}) {
         '      Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Continue',
         '    }',
         '  }',
+        '}',
+      );
+    }
+    if (svc) {
+      lines.push(
+        '} finally {',
+        `  foreach ($s in @(${[...svc].reverse().map(q).join(', ')})) { if ($running -contains $s) { Start-Service -Name $s -ErrorAction Continue } }`,
         '}',
       );
     }
