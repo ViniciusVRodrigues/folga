@@ -6,6 +6,7 @@ import { protectedReason } from '../clean/guard.js';
 export const DEFAULTS = {
   raizes: [], excluir: [], refaziveis: [], artefatos: [], medir: [], docker: {},
   metaLivreGB: 80, criticoGB: 30, diasParado: 3, remover: false, dockerAvisoGB: 40, unidade: null, dados: null, historico: null,
+  ociosoMin: 10, cpuMax: 50, ramLivreGB: 4, intervaloHoras: 0,
 };
 
 export function defaultConfigPath(env = process.env) {
@@ -26,7 +27,7 @@ export function loadConfig(file = defaultConfigPath(), env = process.env) {
     if (typeof r !== 'string' || !path.isAbsolute(r)) errs.push(`raiz inválida: ${r}`);
     else if (protectedReason(r, { env })) errs.push(`raiz protegida: ${r}`);
   }
-  for (const k of ['metaLivreGB', 'criticoGB', 'diasParado', 'dockerAvisoGB']) {
+  for (const k of ['metaLivreGB', 'criticoGB', 'diasParado', 'dockerAvisoGB', 'ociosoMin', 'cpuMax', 'ramLivreGB', 'intervaloHoras']) {
     if (typeof c[k] !== 'number' || !(c[k] >= 0)) errs.push(`"${k}" precisa ser um número`);
   }
   if (c.diasParado < 1) errs.push('"diasParado" precisa ser pelo menos 1');

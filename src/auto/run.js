@@ -4,6 +4,7 @@ import { loadConfig, defaultConfigPath } from './config.js';
 import { runWorktrees } from './worktrees.js';
 import { runCommons, runArtifacts } from './commons.js';
 import { notify as notifyDefault } from './notify.js';
+import { busyReason, pauseCheck } from './busy.js';
 import { locationsFor } from '../clean/guard.js';
 import { measure } from '../catalog/util.js';
 
@@ -21,7 +22,15 @@ const stamp = (d) => {
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
 };
 
-/** Trava simples por arquivo: uma execução por vez (a trava vence em 2 h, caso o processo tenha morrido). */
+/** O dono da trava ainda roda? Trava sem PID legível conta como viva (acabou de ser criada). */
+function ownerAlive(file) {
+  let pid;
+  try { pid = Number(fs.readFileSync(file, 'utf8')); } catch { return true; }
+  if (!Number.isInteger(pid) || pid <= 0) return true;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
+
+/** Trava simples por arquivo: uma execução por vez. Vale até o dono morrer, ou 2 h (o PID pode ter sido reusado). */
 function lock(file) {
   try {
     const fd = fs.openSync(file, 'wx');
@@ -29,7 +38,7 @@ function lock(file) {
     fs.closeSync(fd);
   } catch (e) {
     if (e.code !== 'EEXIST') throw e;
-    if (Date.now() - fs.statSync(file).mtimeMs < 2 * HOUR) return false;
+    if (Date.now() - fs.statSync(file).mtimeMs < 2 * HOUR && ownerAlive(file)) return false;
     fs.writeFileSync(file, String(process.pid));
   }
   return () => fs.rmSync(file, { force: true });
@@ -37,9 +46,10 @@ function lock(file) {
 
 /**
  * Tamanho de cada filho direto das pastas de `medir`, gravado em `tamanhos.csv` (data,caminho,bytes).
- * Devolve o que mais cresceu desde a medição anterior.
+ * Devolve o que mais cresceu desde a medição anterior. Interrompida por `pausar`, não grava nada:
+ * medição pela metade estragaria a comparação seguinte.
  */
-async function measureDirs(dirs, file, quando, measureFn = measure) {
+async function measureDirs(dirs, file, quando, pausar, measureFn = measure) {
   const prev = new Map();
   try {
     const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).slice(1).filter(Boolean);
@@ -57,6 +67,7 @@ async function measureDirs(dirs, file, quando, measureFn = measure) {
     try { ents = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { continue; }
     for (const e of ents) {
       if (e.isSymbolicLink()) continue;
+      if (await pausar()) return [];
       const p = path.join(dir, e.name);
       rows.push({ p, bytes: (await measureFn([p])).size });
     }
@@ -86,6 +97,7 @@ function report(res) {
   const lines = [`# folga auto — ${res.quando}`, '',
     `- Modo: **${res.modo}**${res.remover ? '' : ' (simulação: nada foi apagado)'}`,
     `- Livre: ${res.livreAntesGB} GB → ${res.livreDepoisGB} GB (meta ${res.metaGB} GB, crítico ${res.criticoGB} GB)`, ''];
+  if (res.adiado) lines.push(`- Parou antes do fim para ceder o PC: ${res.adiado}. O resto fica para a próxima.`, '');
   if (res.avisos.length) lines.push('## Para você decidir', '', ...res.avisos.map((a) => `- ${a}`), '');
   if (res.cresceram?.length) lines.push('## O que mais cresceu desde a rodada anterior', '', ...res.cresceram.map((r) => `- +${gb(r.cresceu)} GB · ${r.caminho} (${gb(r.bytes)} GB)`), '');
   lines.push('## Worktrees', '', '| decisão | motivo | GB | parado (dias) | pasta |', '|---|---|---|---|---|');
@@ -101,13 +113,22 @@ function report(res) {
 
 /**
  * Uma execução do modo automático. Sem configuração, não faz nada.
- * Devolve o resumo (ou { desligado: true }). `deps` permite trocar disco, avisos e Docker nos testes.
+ * Devolve o resumo, ou { desligado } / { ocupado } / { adiado, naoComecou }. `agora` roda mesmo com o PC em uso.
+ * `deps` permite trocar disco, sensores, avisos e Docker nos testes.
  */
-export async function runAuto({ configPath = defaultConfigPath(), env = process.env, now = Date.now(), simular = false, deps = {} } = {}) {
+export async function runAuto({ configPath = defaultConfigPath(), env = process.env, now = Date.now(), simular = false, agora = false, deps = {} } = {}) {
   const cfg = loadConfig(configPath, env);
   if (!cfg) return { desligado: true, configPath };
   const remover = cfg.remover && !simular;
   fs.mkdirSync(cfg.dados, { recursive: true });
+  const estadoFile = path.join(cfg.dados, 'estado.json');
+  let estado = {};
+  try { estado = JSON.parse(fs.readFileSync(estadoFile, 'utf8')); } catch { /* primeira vez */ }
+  const busy = agora ? async () => null : deps.busy || ((o) => busyReason(cfg, o));
+  if (!agora && now - (estado.ultimaCompleta || 0) < cfg.intervaloHoras * HOUR) return { adiado: 'já rodou há pouco', naoComecou: true };
+  const motivo = await busy({ durante: false });
+  if (motivo) return { adiado: motivo, naoComecou: true };
+  const pausar = pauseCheck(() => busy({ durante: true }), deps.pausaMs);
   const unlock = lock(path.join(cfg.dados, 'auto.lock'));
   if (!unlock) return { ocupado: true };
   try {
@@ -122,20 +143,21 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
 
     const wt = await runWorktrees({
       roots: cfg.raizes, excluir: cfg.excluir, refaziveis: cfg.refaziveis, diasParado: apertado ? Math.max(1, Math.ceil(cfg.diasParado / 2)) : cfg.diasParado,
-      remover, now, ...(deps.worktrees || {}),
+      remover, now, pausar, ...(deps.worktrees || {}),
     });
     for (const w of wt.worktrees) {
       if (['removido', 'removeria', 'falhou'].includes(w.decision)) {
         record({ tipo: 'worktree', caminho: w.path, bytes: w.bytes || 0, resultado: w.decision, motivo: w.reason, branch: w.branch, guarda: w.guarda });
       }
     }
-    await runCommons({
+    if (!(await pausar())) await runCommons({
       apertado, remover, now, env, record, dockerCfg: cfg.docker,
       ...(deps.docker ? { docker: deps.docker } : {}), ...(deps.dockerCmd ? { dockerCmd: deps.dockerCmd } : {}), ...(deps.command ? { command: deps.command } : {}),
     });
-    const artefatos = await runArtifacts(cfg.artefatos, { remover, now, env, record, ...(deps.trash ? { trash: deps.trash } : {}) });
+    const artefatos = (await pausar()) ? [] : await runArtifacts(cfg.artefatos, { remover, now, env, record, ...(deps.trash ? { trash: deps.trash } : {}) });
     const livreDepois = await free();
-    const cresceram = cfg.medir.length ? await measureDirs(cfg.medir, path.join(cfg.dados, 'tamanhos.csv'), quando) : [];
+    const cresceram = cfg.medir.length && !(await pausar()) ? await measureDirs(cfg.medir, path.join(cfg.dados, 'tamanhos.csv'), quando, pausar) : [];
+    const adiado = await pausar();
 
     // histórico
     const L = locationsFor(env);
@@ -160,24 +182,22 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
 
     const res = {
       quando, modo, remover, metaGB: cfg.metaLivreGB, criticoGB: cfg.criticoGB,
-      livreAntesGB: gb(livreAntes), livreDepoisGB: gb(livreDepois), worktrees: wt.worktrees, acoes, cresceram, avisos: avisos.map((a) => a.t), artefatos,
+      livreAntesGB: gb(livreAntes), livreDepoisGB: gb(livreDepois), worktrees: wt.worktrees, acoes, cresceram, adiado, avisos: avisos.map((a) => a.t), artefatos,
     };
     const relatorio = path.join(cfg.dados, 'relatorio.md');
     fs.writeFileSync(relatorio, report(res));
     res.relatorio = relatorio;
 
     // o mesmo aviso não se repete em 24 h
-    const estadoFile = path.join(cfg.dados, 'estado.json');
-    let estado = {};
-    try { estado = JSON.parse(fs.readFileSync(estadoFile, 'utf8')); } catch { /* primeira vez */ }
     const novos = avisos.filter((a) => !(estado[a.k] > now - 24 * HOUR));
     res.avisados = [];
     if (novos.length && remover) {
       await notify('Disco: decisão sua', `${novos.map((a) => a.t).join(' ')} Relatório: ${relatorio}`);
       for (const a of novos) estado[a.k] = now;
-      fs.writeFileSync(estadoFile, JSON.stringify(estado));
       res.avisados = novos.map((a) => a.t);
     }
+    if (remover && !adiado) estado.ultimaCompleta = now;
+    if (remover) fs.writeFileSync(estadoFile, JSON.stringify(estado));
     return res;
   } finally { unlock(); }
 }

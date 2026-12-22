@@ -64,6 +64,8 @@ O navegador abre sozinho em `http://127.0.0.1:<porta>`. Para escolher a porta: `
 
 O mesmo aviso não se repete em 24 h.
 
+**Não atrapalha quem está usando o PC.** Roda na prioridade mais baixa e não começa se houve teclado ou mouse nos últimos `"ociosoMin"` minutos (10), se a CPU passa de `"cpuMax"` % (50) ou se há menos de `"ramLivreGB"` GB de RAM livre (4). Se a pessoa volta no meio, para no próximo passo e deixa o resto para depois. Com `"intervaloHoras"`, espera esse tempo depois de uma rodada completa. Use `--agora` para rodar assim mesmo.
+
 **Registro.** Fica em `%LOCALAPPDATA%\folga\auto`:
 - `acoes.jsonl`, com tudo o que saiu;
 - `relatorio.md`, com a última execução;
@@ -78,6 +80,7 @@ Exemplo de `auto.json`:
   "metaLivreGB": 80,
   "criticoGB": 30,
   "diasParado": 3,
+  "intervaloHoras": 12,
   "remover": false,
   "artefatos": [{ "pastas": ["C:\\code\\app\\instaladores"], "extensao": "msi", "manter": 3, "dias": 14, "acao": "avisar" }],
   "medir": ["C:\\code"],
@@ -87,13 +90,13 @@ Exemplo de `auto.json`:
 
 Para simular uma vez, sem apagar nada, mesmo com `remover`:
 ```bash
-node bin/folga.js auto --simular
+node bin/folga.js auto --simular --agora
 ```
 
-Para agendar a cada 4 horas e no logon, sem administrador, troque o caminho do `node` e do folga:
+Para agendar, sem administrador, tente de hora em hora, com `"intervaloHoras": 12` na configuração: ele só roda quando o PC está parado. No comando abaixo, troque o caminho do `node` e do folga:
 ```powershell
 $a = New-ScheduledTaskAction -Execute "C:\Program Files\nodejs\node.exe" -Argument '"C:\code\folga\bin\folga.js" auto'
-$t = @((New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 4)), (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME))
+$t = @((New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)), (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME))
 Register-ScheduledTask -TaskName "folga auto" -Action $a -Trigger $t -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries)
 ```
 Compactar o disco virtual do Docker/WSL pede administrador, e o folga nunca roda elevado: ele só avisa.

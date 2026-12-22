@@ -70,6 +70,21 @@ A cada execução, o modo automático SHALL limpar o que é seguro. Abaixo de `m
 - **WHEN** a configuração lista pastas em `medir`
 - **THEN** cada execução grava em `tamanhos.csv` o tamanho de cada subpasta, e o relatório mostra o que mais cresceu desde a anterior
 
+### Requirement: Ceder o PC a quem está usando
+O modo automático SHALL rodar na prioridade mais baixa do sistema. SHALL não começar com a pessoa usando o PC, com a CPU ocupada ou com pouca RAM livre, e SHALL parar no próximo passo se a pessoa voltar ou a RAM apertar no meio. `--agora` ignora essa espera.
+
+#### Scenario: PC em uso
+- **WHEN** houve teclado ou mouse há menos de `ociosoMin` minutos, ou não dá para saber
+- **THEN** a rotina não varre nem apaga nada e tenta na próxima vez
+
+#### Scenario: A pessoa volta no meio
+- **WHEN** a pessoa volta a usar o PC durante a execução
+- **THEN** a rotina para, o que não foi decidido fica com o motivo `adiado`, e medição pela metade não é gravada
+
+#### Scenario: Execução interrompida
+- **WHEN** o processo que criou a trava já não existe
+- **THEN** a próxima execução roda, sem esperar a trava vencer
+
 ### Requirement: Instaladores e Docker
 Os artefatos SHALL ser contados somando as pastas da regra, e arquivo mexido na última hora SHALL ficar sem contar para `manter`. A limpeza forte do Docker SHALL ser ligada na configuração; volume nomeado SHALL sair só quando casa com um padrão configurado, não está protegido, foi criado há mais de `dias` dias e nenhum contêiner rodando ou parado há menos de `dias` dias o usa.
 

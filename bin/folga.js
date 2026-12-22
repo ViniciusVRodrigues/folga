@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 // Precisa vir antes de qualquer módulo que faça I/O.
-process.env.UV_THREADPOOL_SIZE ??= '32';
+process.env.UV_THREADPOOL_SIZE ??= process.argv[2] === 'auto' ? '4' : '32';
 
 const args = process.argv.slice(2);
 
 if (args[0] === 'auto') {
   // Modo automático, sem tela (tarefa agendada). Só age com a configuração local; simula por padrão.
+  // Prioridade ociosa: git, docker e PowerShell abertos daqui herdam.
+  const os = await import('node:os');
+  try { os.setPriority(os.constants.priority.PRIORITY_LOW); } catch { /* segue na prioridade normal */ }
   const { runAuto } = await import('../src/auto/run.js');
   const c = args.indexOf('--config');
   try {
-    const res = await runAuto({ simular: args.includes('--simular'), ...(c !== -1 ? { configPath: args[c + 1] } : {}) });
+    const res = await runAuto({ simular: args.includes('--simular'), agora: args.includes('--agora'), ...(c !== -1 ? { configPath: args[c + 1] } : {}) });
     if (res.desligado) console.log(`folga auto: desligado (sem ${res.configPath}); nada feito.`);
     else if (res.ocupado) console.log('folga auto: outra execução em andamento; nada feito.');
+    else if (res.naoComecou) console.log(`folga auto: adiado (${res.adiado}); nada feito.`);
     else {
       const n = (d) => res.worktrees.filter((w) => w.decision === d).length;
       console.log(`folga auto: modo ${res.modo}${res.remover ? '' : ' (simulação)'}; livre ${res.livreAntesGB} -> ${res.livreDepoisGB} GB; worktrees: ${n('removido')} removidos, ${n('removeria')} removeria, ${n('falhou')} falharam, ${n('fica')} ficam.`);
