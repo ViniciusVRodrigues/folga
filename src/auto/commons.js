@@ -72,8 +72,67 @@ async function dockerUp() {
   try { await run('docker', ['info', '--format', '{{.ServerVersion}}'], { timeout: 30000 }); return true; } catch { return false; }
 }
 
+const dockerDefault = async (args) => (await run('docker', args, { timeout: 10 * 60000 })).stdout;
+
+/** `*` de nome de volume ou contêiner para regex (sem diferenciar maiúsculas). */
+const globRe = (g) => new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i');
+
+/**
+ * Lixo do Docker. `cfg.imagens`: "soltas" (padrão, só as sem nome) ou "sem-uso" (toda imagem sem contêiner, há 24 h).
+ * `cfg.volumes`: [{ padrao, dias }] de volumes nomeados que podem sair quando ninguém os usa há `dias` dias
+ * (os contêineres parados que os prendem saem junto). `cfg.proteger`: nomes que nunca saem.
+ * Volume ou contêiner em uso nunca sai.
+ */
+export async function runDocker(cfg = {}, { remover, now = Date.now(), record, docker = dockerDefault }) {
+  const todas = cfg.imagens === 'sem-uso';
+  const cmds = [
+    todas ? ['image', 'prune', '-a', '-f', '--filter', 'until=24h'] : ['image', 'prune', '-f'],
+    todas ? ['builder', 'prune', '-a', '-f', '--filter', 'until=24h'] : ['builder', 'prune', '-f', '--filter', 'until=72h'],
+  ];
+  // antes do Engine 23, `volume prune` apagava também volumes nomeados: só roda em versão nova
+  let major = 0;
+  try { major = parseInt(await docker(['version', '--format', '{{.Server.Version}}']), 10) || 0; } catch { /* sem versão */ }
+  if (major >= 23) cmds.push(['volume', 'prune', '-f']);
+  else record({ tipo: 'docker', caminho: 'docker volume prune -f', resultado: 'pulado:versao-antiga' });
+  for (const args of cmds) {
+    if (!remover) { record({ tipo: 'docker', caminho: `docker ${args.join(' ')}`, resultado: 'simulado' }); continue; }
+    try {
+      const out = await docker(args);
+      record({ tipo: 'docker', caminho: `docker ${args.join(' ')}`, resultado: 'ok', saida: out.split(/\r?\n/).filter(Boolean).pop() || '' });
+    } catch { record({ tipo: 'docker', caminho: `docker ${args.join(' ')}`, resultado: 'falhou' }); }
+  }
+  const regras = cfg.volumes || [];
+  if (!regras.length) return;
+  const proteger = (cfg.proteger || []).map(globRe);
+  const protegido = (n) => proteger.some((re) => re.test(n));
+  let nomes;
+  try { nomes = (await docker(['volume', 'ls', '-q'])).split(/\r?\n/).map((s) => s.trim()).filter(Boolean); } catch { return; }
+  for (const nome of nomes) {
+    const regra = regras.find((r) => globRe(r.padrao).test(nome));
+    if (!regra || protegido(nome)) continue;
+    const corte = now - (regra.dias ?? 7) * DAY;
+    const caminho = `volume ${nome}`;
+    try {
+      const criado = Date.parse((await docker(['volume', 'inspect', '--format', '{{.CreatedAt}}', nome])).trim());
+      if (!(criado < corte)) continue;
+      const ids = (await docker(['ps', '-a', '-q', '--filter', `volume=${nome}`])).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const conts = [];
+      for (const id of ids) {
+        const [n, estado, fim] = (await docker(['inspect', '--format', '{{.Name}}|{{.State.Status}}|{{.State.FinishedAt}}', id])).trim().split('|');
+        conts.push({ id, nome: n.replace(/^\//, ''), estado, fim: Date.parse(fim) });
+      }
+      const preso = conts.find((x) => !['exited', 'created', 'dead'].includes(x.estado) || protegido(x.nome) || !(x.fim < corte || x.estado === 'created'));
+      if (preso) { record({ tipo: 'docker-volume', caminho: caminho, resultado: `pulado:em-uso:${preso.nome}` }); continue; }
+      if (!remover) { record({ tipo: 'docker-volume', caminho, resultado: 'simulado', conteineres: conts.map((x) => x.nome) }); continue; }
+      for (const x of conts) await docker(['rm', x.id]);
+      await docker(['volume', 'rm', nome]);
+      record({ tipo: 'docker-volume', caminho, resultado: 'removido', conteineres: conts.map((x) => x.nome) });
+    } catch { record({ tipo: 'docker-volume', caminho, resultado: 'falhou' }); }
+  }
+}
+
 /** Lixo que se refaz sozinho. `apertado` encurta os prazos e inclui caches de pacote. */
-export async function runCommons({ apertado, remover, now = Date.now(), env = process.env, record, docker = dockerUp, command = runCommand }) {
+export async function runCommons({ apertado, remover, now = Date.now(), env = process.env, record, docker = dockerUp, dockerCmd = dockerDefault, dockerCfg = {}, command = runCommand }) {
   const L = locationsFor(env);
   const ctx = { remover, env, record };
   const tempCut = now - (apertado ? 1 : 3) * DAY;
@@ -100,15 +159,7 @@ export async function runCommons({ apertado, remover, now = Date.now(), env = pr
     }
   }
 
-  if (await docker()) {
-    for (const args of [['image', 'prune', '-f'], ['builder', 'prune', '-f', '--filter', 'until=72h'], ['volume', 'prune', '-f']]) {
-      if (!remover) { record({ tipo: 'docker', caminho: `docker ${args.join(' ')}`, resultado: 'simulado' }); continue; }
-      try {
-        const { stdout } = await run('docker', args, { timeout: 10 * 60000 });
-        record({ tipo: 'docker', caminho: `docker ${args.join(' ')}`, resultado: 'ok', saida: stdout.split(/\r?\n/).filter(Boolean).pop() || '' });
-      } catch (e) { record({ tipo: 'docker', caminho: `docker ${args.join(' ')}`, resultado: 'falhou' }); }
-    }
-  }
+  if (await docker()) await runDocker(dockerCfg, { remover, now, record, docker: dockerCmd });
   if (!apertado) return;
 
   if (remover) {
@@ -123,33 +174,41 @@ export async function runCommons({ apertado, remover, now = Date.now(), env = pr
   await removeAll('crashdumps', await staleChildren(dumps, now - DAY, (e) => e.isFile()), dumps, ctx);
 }
 
+/** Pastas de uma regra de artefatos: `pastas` (lista) ou `pasta`. */
+export const artifactDirs = (r) => (Array.isArray(r.pastas) ? r.pastas : [r.pasta]);
+
 /**
- * Artefatos de build configurados (`{ pasta, extensao, manter, dias, acao }`): mantém os `manter` mais novos;
- * dos outros, os com mais de `dias` dias vão para a Lixeira (`acao: "lixeira"`) ou só entram no aviso.
- * Devolve [{ pasta, arquivos, bytes, acao }] do que ficou para a pessoa decidir.
+ * Artefatos de build configurados (`{ pastas | pasta, extensao, manter, dias, acao }`), somando as pastas da regra.
+ * Arquivo mexido na última hora (ou em uso) é build em andamento: fica e não conta para `manter`.
+ * Dos assentados, mantém os `manter` mais novos; dos outros, os com mais de `dias` dias vão para a Lixeira
+ * (`acao: "lixeira"`) ou só entram no aviso. Devolve [{ pasta, arquivos, bytes }] do que ficou para a pessoa decidir.
  */
 export async function runArtifacts(rules, { remover, now = Date.now(), env = process.env, record, trash = trashDefault }) {
   const pending = [];
   for (const r of rules) {
     const ext = r.extensao.toLowerCase().replace(/^\*?\.?/, '.');
+    const dirs = artifactDirs(r);
     const files = [];
-    for (const e of await readdir(r.pasta)) {
-      if (!e.isFile() || !e.name.toLowerCase().endsWith(ext)) continue;
-      const p = path.join(r.pasta, e.name);
-      const st = await lstat(p);
-      if (st) files.push({ p, mtime: st.mtimeMs, size: st.size });
+    for (const dir of dirs) {
+      for (const e of await readdir(dir)) {
+        if (!e.isFile() || !e.name.toLowerCase().endsWith(ext)) continue;
+        const p = path.join(dir, e.name);
+        const st = await lstat(p);
+        if (st) files.push({ p, dir, mtime: st.mtimeMs, size: st.size });
+      }
     }
-    files.sort((a, b) => b.mtime - a.mtime);
-    const old = files.slice(r.manter ?? 3).filter((f) => f.mtime < now - (r.dias ?? 14) * DAY);
+    const settled = files.filter((f) => f.mtime < now - HOUR).sort((a, b) => b.mtime - a.mtime);
+    const old = settled.slice(r.manter ?? 3).filter((f) => f.mtime < now - (r.dias ?? 14) * DAY);
     if (!old.length) continue;
     if ((r.acao || 'avisar') === 'avisar') {
-      pending.push({ pasta: r.pasta, arquivos: old.length, bytes: old.reduce((s, f) => s + f.size, 0) });
+      pending.push({ pasta: dirs.join(' + '), arquivos: old.length, bytes: old.reduce((s, f) => s + f.size, 0) });
       continue;
     }
     for (const f of old) {
-      const chk = await checkPath(f.p, { allowedRoot: r.pasta, env });
+      const chk = await checkPath(f.p, { allowedRoot: f.dir, env });
       if (!chk.ok) { record({ tipo: 'artefato', caminho: f.p, resultado: `pulado:${chk.reason}` }); continue; }
       if (!remover) { record({ tipo: 'artefato', caminho: f.p, bytes: f.size, resultado: 'simulado' }); continue; }
+      if (await busy(f.p)) { record({ tipo: 'artefato', caminho: f.p, resultado: 'pulado:in-use' }); continue; }
       try { await trash([f.p]); record({ tipo: 'artefato', caminho: f.p, bytes: f.size, resultado: 'lixeira' }); } catch { record({ tipo: 'artefato', caminho: f.p, resultado: 'falhou' }); }
     }
   }

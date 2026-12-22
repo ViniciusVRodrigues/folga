@@ -45,7 +45,13 @@ O navegador abre sozinho em `http://127.0.0.1:<porta>`. Para escolher a porta: `
 - **Lixo que se refaz sozinho:**
   - itens parados no Temp;
   - caches de ferramentas de teste;
-  - `docker image/builder/volume prune`, que nunca toca em volume nomeado.
+  - `docker image/builder/volume prune`, que por padrão nunca toca em volume nomeado (o `volume prune` só roda no Docker Engine 23 ou mais novo).
+
+  Com `"docker"` na configuração, a limpeza do Docker vai além:
+  - `"imagens": "sem-uso"` tira toda imagem sem contêiner, também as que têm nome, e todo o cache de build (o que tem mais de 24 h);
+  - `"volumes": [{ "padrao": "teste-*_*", "dias": 7 }]` tira volumes nomeados desse padrão quando foram criados há mais de `dias` dias e nenhum contêiner os usa; contêiner parado há mais de `dias` dias que prende o volume sai junto;
+  - `"proteger"` lista nomes de volume e contêiner que nunca saem. Volume de contêiner rodando nunca sai.
+- **Instaladores e artefatos de build** (`artefatos`), somando as pastas de cada regra. Arquivo mexido na última hora (build em andamento) fica e não conta. Dos outros, ficam os `manter` mais novos, e os demais com mais de `dias` dias vão para a Lixeira (`"acao": "lixeira"`) ou só entram no aviso (`"avisar"`). A Lixeira só devolve o espaço quando é esvaziada.
 
   Abaixo da meta, entram também o cache do npm, os caches antigos do Gradle e os dumps de travamento.
 
@@ -61,7 +67,8 @@ O mesmo aviso não se repete em 24 h.
 **Registro.** Fica em `%LOCALAPPDATA%\folga\auto`:
 - `acoes.jsonl`, com tudo o que saiu;
 - `relatorio.md`, com a última execução;
-- `historico.csv`, com o espaço livre por execução.
+- `historico.csv`, com o espaço livre por execução;
+- `tamanhos.csv`, com o tamanho de cada subpasta das pastas em `"medir"`. O relatório mostra o que mais cresceu desde a execução anterior.
 
 Exemplo de `auto.json`:
 ```json
@@ -72,7 +79,9 @@ Exemplo de `auto.json`:
   "criticoGB": 30,
   "diasParado": 3,
   "remover": false,
-  "artefatos": [{ "pasta": "C:\\code\\app\\instaladores", "extensao": "msi", "manter": 3, "dias": 14, "acao": "avisar" }]
+  "artefatos": [{ "pastas": ["C:\\code\\app\\instaladores"], "extensao": "msi", "manter": 3, "dias": 14, "acao": "avisar" }],
+  "medir": ["C:\\code"],
+  "docker": { "imagens": "soltas", "volumes": [], "proteger": [] }
 }
 ```
 

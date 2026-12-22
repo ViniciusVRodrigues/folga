@@ -11,10 +11,13 @@ const DAY = 86400000;
 const t0 = Date.now();
 const dbg = (...a) => { if (process.env.FOLGA_DEBUG) console.error(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a); };
 
-/** Pastas ignoradas pelo git que se refazem sozinhas (instalação ou build). Lista do que PODE sair. */
+/**
+ * Pastas (ou arquivos) ignorados pelo git que se refazem sozinhos (instalação ou build). Lista do que PODE sair.
+ * Nomes genéricos demais para guardar só saída de build (`out`, `bin`) ficam de fora: quem quiser põe em `refaziveis`.
+ */
 export const REFAZIVEIS = [
-  'node_modules', 'dist', 'build', 'out', 'target', '.next', '.nuxt', '.svelte-kit', '.turbo', '.parcel-cache',
-  '.vite', '.cache', 'coverage', '.nyc_output', '.gradle', 'bin', 'obj', '__pycache__', '.pytest_cache', '.mypy_cache',
+  'node_modules', 'dist', 'build', 'target', '.next', '.nuxt', '.svelte-kit', '.turbo', '.parcel-cache',
+  '.vite', '.cache', 'coverage', '.nyc_output', '.gradle', 'obj', '__pycache__', '.pytest_cache', '.mypy_cache',
   '.ruff_cache', '.venv', 'venv', '.expo', '.dart_tool', '.angular', 'storybook-static', '.eslintcache', 'tsconfig.tsbuildinfo',
   'test-results', 'playwright-report', 'blob-report', '.astro', 'expo-env.d.ts', 'next-env.d.ts',
 ];
@@ -112,9 +115,32 @@ async function lastActivity(wtPath, gitdir, claudeProjects, sessionDirs = [wtPat
   return newest;
 }
 
+/**
+ * Entrada ignorada que se refaz: a própria entrada (pasta inteira ou arquivo) tem nome da lista.
+ * Arquivo solto dentro de uma pasta da lista (o git o mostra sozinho quando a pasta não é toda ignorada) não conta.
+ */
 function isRefazivel(rel, extra) {
-  const parts = rel.replace(/\/+$/, '').split('/');
-  return parts.some((s) => REFAZIVEIS.includes(s) || extra.includes(s)) || REFAZIVEL_RE.some((re) => re.test(parts[parts.length - 1]));
+  const name = rel.replace(/\/+$/, '').split('/').pop();
+  return REFAZIVEIS.includes(name) || extra.includes(name) || REFAZIVEL_RE.some((re) => re.test(name));
+}
+
+/** Arquivos com marca do git que esconde mudança local (assume-unchanged ou skip-worktree). */
+async function hiddenChanges(wtPath) {
+  const out = await git(wtPath, ['ls-files', '-v', '-z']);
+  return out.split('\0').filter((e) => e && (/^[a-z]/.test(e) || e[0] === 'S')).map((e) => e.slice(2));
+}
+
+/** Pasta de administração do worktree em `<git-common-dir>/worktrees/*` (vale também quando a pasta sumiu). */
+async function adminDirOf(repo, wtPath) {
+  const common = path.resolve(repo, await git(repo, ['rev-parse', '--git-common-dir']));
+  const base = path.join(common, 'worktrees');
+  for (const e of (await readdir(base)) || []) {
+    try {
+      const g = (await fs.promises.readFile(path.join(base, e.name, 'gitdir'), 'utf8')).trim();
+      if (key(path.dirname(path.resolve(g))) === key(wtPath)) return path.join(base, e.name);
+    } catch { /* sem gitdir */ }
+  }
+  return null;
 }
 
 /** `git status` com ignorados (-z). Devolve { dirty: [...], ignored: [...] } em caminhos relativos com '/'. */
@@ -188,9 +214,14 @@ async function evaluate(wt, repo, ctx) {
   if (ctx.excluir.some((x) => isInside(o.path, x)) || !ctx.roots.some((r) => isInside(o.path, r)) || protectedReason(o.path)) return stay('excluido');
   if (wt.locked) return stay('travado');
   if (!fs.existsSync(o.path)) return Object.assign(o, { decision: 'candidato', reason: 'sumiu', bytes: 0 });
+  try { if (key(fs.realpathSync.native(o.path)) !== key(o.path)) return stay('link-no-caminho'); } catch { return stay('erro-caminho'); }
   let st;
   try { st = await statusOf(o.path); } catch { return stay('erro-git'); }
   if (st.dirty.length) return stay('sujo', { arquivos: st.dirty.slice(0, 10) });
+  try {
+    const hidden = await hiddenChanges(o.path);
+    if (hidden.length) return stay('sujo', { arquivos: hidden.slice(0, 10) });
+  } catch { return stay('erro-git'); }
   const principal = await ctx.principal(repo);
   if (!principal) return stay('sem-principal');
   o.principal = principal;
@@ -224,7 +255,9 @@ async function guardBranch(repo, o) {
 
 async function removeOne(o, links) {
   o.guarda = await guardBranch(o.repo, o);
-  for (const l of links) await removeTree(l.from); // removeTree desfaz só o link, sem seguir
+  // links dentro do que é ignorado: desfaz antes (removeTree tira só o link, sem seguir); link versionado o git tira
+  const ign = (o.refaziveis || []).map((rel) => path.join(o.path, rel));
+  for (const l of links) if (ign.some((d) => isInside(l.from, d))) await removeTree(l.from);
   for (const rel of o.refaziveis || []) {
     const abs = path.join(o.path, rel);
     if (!isInside(abs, o.path) || key(abs) === key(o.path)) continue;
@@ -302,11 +335,18 @@ export async function runWorktrees({
   // ordem: quem aponta para outro candidato sai antes do alvo
   const order = results.filter((o) => o.decision === 'candidato');
   order.sort((a, b) => (incoming.get(key(a.path))?.has(key(b.path)) ? 1 : 0) - (incoming.get(key(b.path))?.has(key(a.path)) ? 1 : 0));
-  const touched = new Set();
   for (const o of order) {
     if (o.reason === 'sumiu') {
-      o.decision = remover ? 'removido' : 'removeria';
-      touched.add(o.repo);
+      // a pasta sumiu, mas o commit está no repositório: guarda o HEAD solto antes de tirar o registro
+      if (!remover) { o.decision = 'removeria'; continue; }
+      try {
+        o.guarda = await guardBranch(o.repo, o);
+        const admin = await adminDirOf(o.repo, o.path);
+        if (!admin) throw new Error('registro do worktree não encontrado');
+        const { failed } = await removeTree(admin);
+        if (failed.length) throw new Error(`${failed[0].path}: ${failed[0].reason}`);
+        o.decision = 'removido';
+      } catch (e) { Object.assign(o, { decision: 'falhou', reason: e.message }); }
       continue;
     }
     try {
@@ -321,12 +361,10 @@ export async function runWorktrees({
     try {
       await removeOne(o, linksOf.get(key(o.path)) || []);
       o.decision = 'removido';
-      touched.add(o.repo);
     } catch (e) {
       Object.assign(o, { decision: 'falhou', reason: e.message });
     }
     log(o);
   }
-  if (remover) for (const repo of touched) await gitTry(repo, ['worktree', 'prune']);
   return { worktrees: results, repos };
 }

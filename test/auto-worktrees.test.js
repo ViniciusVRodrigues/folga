@@ -80,15 +80,19 @@ test('simulação: lista como "removeria" e não toca em nada', async () => {
   assert.ok(fs.existsSync(path.join(wt, 'README.md')));
 });
 
-test('sujo (modificado ou não versionado) fica', async () => {
+test('sujo (modificado, não versionado ou escondido por assume-unchanged) fica', async () => {
   const r = makeRepo('sujo');
   const a = r.add('a');
   const b = r.add('b');
+  const c = r.add('c');
   write(path.join(a, 'README.md'), 'mudou\n');
   write(path.join(b, 'novo.txt'), 'novo\n');
+  git(c, 'update-index', '--assume-unchanged', 'README.md');
+  write(path.join(c, 'README.md'), 'mudança escondida\n');
   const res = await runWorktrees(opts({ roots: [r.base] }));
   assert.equal(find(res, a).reason, 'sujo');
   assert.equal(find(res, b).reason, 'sujo');
+  assert.equal(find(res, c).reason, 'sujo');
   assert.ok(fs.existsSync(path.join(a, 'README.md')) && fs.existsSync(path.join(b, 'novo.txt')));
 });
 
@@ -153,6 +157,34 @@ test('arquivo ignorado que não se refaz (.env) impede a remoção e é listado'
   assert.equal(w.reason, 'ignorado-unico');
   assert.deepEqual(w.ignorados, ['.env']);
   assert.ok(fs.existsSync(path.join(a, '.env')));
+});
+
+test('gravação numa pasta out/ ignorada e keystore dentro de bin/ impedem a remoção', async () => {
+  const r = makeRepo('gravacao');
+  fs.appendFileSync(path.join(r.main, '.git', 'info', 'exclude'), 'out/\n*.keystore\n');
+  const a = r.add('a');
+  write(path.join(a, 'out', 'gravacao.mp4'), 'video');
+  write(path.join(a, 'assets', 'bin', 'chave.keystore'), 'chave');
+  write(path.join(a, 'node_modules', 'p', 'i.js'), '1');
+  const res = await runWorktrees(opts({ roots: [r.base] }));
+  const w = find(res, a);
+  assert.equal(w.reason, 'ignorado-unico', JSON.stringify(w));
+  assert.ok(w.ignorados.includes('out') && w.ignorados.includes('assets/bin/chave.keystore'), JSON.stringify(w.ignorados));
+  assert.ok(fs.existsSync(path.join(a, 'out', 'gravacao.mp4')) && fs.existsSync(path.join(a, 'assets', 'bin', 'chave.keystore')));
+});
+
+test('pasta de worktree sumida com HEAD solto: guarda o commit antes de tirar o registro', async () => {
+  const r = makeRepo('sumiu');
+  const a = r.add('a');
+  git(a, 'checkout', '-q', '--detach');
+  git(r.main, 'branch', '-q', '-D', 'feat/a');
+  r.commit(a, 'a.txt', 'trabalho que só existe aqui\n');
+  const head = git(a, 'rev-parse', 'HEAD');
+  fs.rmSync(a, { recursive: true, force: true });
+  const res = await runWorktrees(opts({ roots: [r.base] }));
+  assert.equal(find(res, a).decision, 'removido', JSON.stringify(find(res, a)));
+  assert.equal(git(r.main, 'rev-parse', 'guarda/a'), head);
+  assert.ok(!git(r.main, 'worktree', 'list').toLowerCase().includes(path.resolve(a).toLowerCase().replace(/\\/g, '/')));
 });
 
 test('HEAD solto com commit fora de qualquer ref: cria guarda/<nome> e só então remove', async () => {

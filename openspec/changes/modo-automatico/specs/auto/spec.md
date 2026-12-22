@@ -28,12 +28,16 @@ A remoção SHALL usar `git worktree remove` sem `--force` e SHALL manter a bran
 - **THEN** o worktree sai e a branch continua existindo
 
 #### Scenario: Sujo ou não mergeado
-- **WHEN** o worktree tem arquivo modificado ou não versionado, ou tem um commit que a principal não contém
+- **WHEN** o worktree tem arquivo modificado, não versionado ou escondido por `assume-unchanged`/`skip-worktree`, ou tem um commit que a principal não contém
 - **THEN** ele fica, com o motivo `sujo` ou `nao-mergeado`
 
 #### Scenario: Arquivo ignorado que não se refaz
 - **WHEN** o worktree tem um `.env` ignorado pelo git
 - **THEN** ele fica com o motivo `ignorado-unico` e o aviso lista o arquivo
+
+#### Scenario: Gravação dentro de pasta de nome comum
+- **WHEN** o worktree tem uma pasta `out/` ignorada com uma gravação, ou um `.keystore` ignorado dentro de `bin/`
+- **THEN** ele fica com o motivo `ignorado-unico`: só sai sem pedir a entrada ignorada cujo próprio nome é da lista do que se refaz
 
 #### Scenario: Junção para outro worktree
 - **WHEN** o `node_modules` do candidato é uma junção para outro worktree
@@ -47,6 +51,10 @@ A remoção SHALL usar `git worktree remove` sem `--force` e SHALL manter a bran
 - **WHEN** o worktree está em HEAD solto, num commit que nenhuma ref contém
 - **THEN** antes de remover é criada a branch `guarda/<nome>` apontando para esse commit
 
+#### Scenario: Pasta sumida
+- **WHEN** a pasta do worktree não existe mais e o HEAD dele era solto, num commit que nenhuma ref contém
+- **THEN** a branch `guarda/<nome>` é criada antes de tirar só o registro desse worktree (sem `git worktree prune` no repositório inteiro)
+
 #### Scenario: Em uso
 - **WHEN** um processo tem um arquivo aberto ou o diretório atual dentro do worktree
 - **THEN** ele fica, com o motivo `em-uso`
@@ -57,6 +65,21 @@ A cada execução, o modo automático SHALL limpar o que é seguro. Abaixo de `m
 #### Scenario: Registro
 - **WHEN** a rotina remove algo
 - **THEN** cada item fica registrado em `acoes.jsonl`, com caminho, bytes e resultado
+
+#### Scenario: Tamanho por pasta
+- **WHEN** a configuração lista pastas em `medir`
+- **THEN** cada execução grava em `tamanhos.csv` o tamanho de cada subpasta, e o relatório mostra o que mais cresceu desde a anterior
+
+### Requirement: Instaladores e Docker
+Os artefatos SHALL ser contados somando as pastas da regra, e arquivo mexido na última hora SHALL ficar sem contar para `manter`. A limpeza forte do Docker SHALL ser ligada na configuração; volume nomeado SHALL sair só quando casa com um padrão configurado, não está protegido, foi criado há mais de `dias` dias e nenhum contêiner rodando ou parado há menos de `dias` dias o usa.
+
+#### Scenario: Build em andamento
+- **WHEN** há um instalador sendo gravado e `manter` é 1
+- **THEN** o instalador em gravação e o mais novo dos assentados ficam; os outros vão para a Lixeira
+
+#### Scenario: Volume protegido ou em uso
+- **WHEN** um volume casa com o padrão mas está em `proteger`, é usado por contêiner rodando ou por contêiner parado há pouco
+- **THEN** o volume fica
 
 ### Requirement: Dados de assistentes nunca saem
 O `protectedReason` SHALL recusar `%LOCALAPPDATA%\Claude-Data` e `~/.claude/projects`, tanto na tela quanto no modo automático.

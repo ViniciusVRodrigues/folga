@@ -6,4 +6,6 @@
 - [x] 4. Registro (acoes.jsonl, historico.csv, relatorio.md), avisos com repetição contida e trava
 - [x] 5. `folga auto` no bin; `protectedReason` recusa Claude-Data e transcrições
 - [x] 6. README e spec atualizados ("nada apaga sozinho, salvo o modo automático que você liga")
-- [ ] 7. Simulação no PC real conferida; tarefa agendada única apontando para o folga
+- [x] 7. Correções do QA: entrada ignorada só se refaz pelo próprio nome (sem `out`/`bin`), pasta sumida guarda o HEAD solto e não poda o repositório inteiro, `assume-unchanged`, link versionado, caminho com junção, `volume prune` só no Engine 23+
+- [x] 8. Decisões da pessoa: instaladores somando pastas (mantém o mais novo, Lixeira, poupa build em andamento), Docker forte configurável com proteção, tamanho por pasta a cada execução
+- [ ] 9. Simulação no PC real conferida; tarefa agendada única apontando para o folga

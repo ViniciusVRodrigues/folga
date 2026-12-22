@@ -131,3 +131,67 @@ test('artefatos: mantém os mais novos e avisa sobre os antigos', async () => {
   assert.equal(fs.readdirSync(pasta).length, 5, '"avisar" não apaga');
   assert.match(calls[0], /2 arquivo\(s\) antigo\(s\)/);
 });
+
+test('artefatos com "lixeira": somando as pastas, fica só o mais novo assentado; build em andamento não conta', async () => {
+  const s = setup('lixeira');
+  const a = path.join(s.base, 'instaladores');
+  const b = path.join(s.base, 'build-artifacts');
+  const mk = (dir, name, ageMs) => { const p = path.join(dir, name); write(p, 'x'.repeat(100)); const t = new Date(Date.now() - ageMs); fs.utimesSync(p, t, t); return p; };
+  const v1 = mk(a, 'app-1.msi', 30 * DAY);
+  const v2 = mk(b, 'app-2.msi', 20 * DAY);
+  const v3 = mk(b, 'app-3.msi', 2 * DAY);
+  const andamento = mk(a, 'app-4.msi', 60000);
+  fs.writeFileSync(s.configPath, JSON.stringify({ raizes: [s.raiz], remover: true, artefatos: [{ pastas: [a, b], extensao: 'msi', manter: 1, dias: 0, acao: 'lixeira' }] }));
+  const lixeira = [];
+  const res = await runAuto({ configPath: s.configPath, env: s.env, deps: { ...deps(500, []), trash: async (ps) => { lixeira.push(...ps); for (const p of ps) fs.rmSync(p); } } });
+  assert.deepEqual(lixeira.sort(), [v1, v2].sort());
+  assert.ok(fs.existsSync(v3), 'o mais novo assentado fica');
+  assert.ok(fs.existsSync(andamento), 'o que está sendo gravado fica');
+  assert.deepEqual(res.artefatos, []);
+});
+
+test('docker: volumes do padrão saem só quando ninguém os usa há dias; protegidos e em uso ficam', async () => {
+  const s = setup('docker', { remover: true, docker: { imagens: 'sem-uso', volumes: [{ padrao: 'proj-*_*', dias: 7 }], proteger: ['proj-local*'] } });
+  const now = Date.now();
+  const iso = (d) => new Date(now - d * DAY).toISOString();
+  const vols = {
+    'proj-velho_db': { criado: iso(30), conts: [{ id: 'c1', nome: '/proj-velho-db-1', estado: 'exited', fim: iso(20) }] },
+    'proj-recente_db': { criado: iso(30), conts: [{ id: 'c2', nome: '/proj-recente-db-1', estado: 'exited', fim: iso(2) }] },
+    'proj-rodando_db': { criado: iso(30), conts: [{ id: 'c3', nome: '/proj-rodando-db-1', estado: 'running', fim: iso(40) }] },
+    'proj-local_db': { criado: iso(30), conts: [] },
+    'proj-novo_db': { criado: iso(1), conts: [] },
+    'outro_db': { criado: iso(30), conts: [] },
+  };
+  const calls = [];
+  const dockerCmd = async (args) => {
+    calls.push(args.join(' '));
+    const [a0, a1] = args;
+    if (a0 === 'version') return '29.1.0';
+    if (a0 === 'volume' && a1 === 'ls') return Object.keys(vols).join('\n');
+    if (a0 === 'volume' && a1 === 'inspect') return vols[args.at(-1)].criado;
+    if (a0 === 'ps') return vols[args.at(-1).replace('volume=', '')].conts.map((x) => x.id).join('\n');
+    if (a0 === 'inspect') { const x = Object.values(vols).flatMap((v) => v.conts).find((y) => y.id === args.at(-1)); return `${x.nome}|${x.estado}|${x.fim}`; }
+    return 'Total reclaimed space: 0B';
+  };
+  await runAuto({ configPath: s.configPath, env: s.env, now, deps: { ...deps(500, []), docker: async () => true, dockerCmd } });
+  const removidos = calls.filter((x) => x.startsWith('volume rm ')).map((x) => x.slice(10));
+  assert.deepEqual(removidos, ['proj-velho_db']);
+  assert.ok(calls.includes('rm c1'), 'o contêiner parado que prendia o volume sai antes');
+  assert.ok(!calls.some((x) => /^rm c[23]/.test(x)));
+  assert.ok(calls.some((x) => x.startsWith('image prune -a')), '"sem-uso" tira também imagens com nome');
+  assert.ok(calls.includes('volume prune -f'));
+});
+
+test('"medir" grava o tamanho por pasta e o relatório mostra o que mais cresceu', async () => {
+  const s = setup('medir');
+  const raiz = path.join(s.base, 'medida');
+  write(path.join(raiz, 'cresce', 'a.bin'), 'x'.repeat(1000));
+  write(path.join(raiz, 'parada', 'b.bin'), 'x'.repeat(1000));
+  fs.writeFileSync(s.configPath, JSON.stringify({ raizes: [s.raiz], medir: [raiz] }));
+  await runAuto({ configPath: s.configPath, env: s.env, now: Date.now() - 3600000, deps: deps(500, []) });
+  write(path.join(raiz, 'cresce', 'c.bin'), 'x'.repeat(5 * 1024 * 1024));
+  const res = await runAuto({ configPath: s.configPath, env: s.env, deps: deps(500, []) });
+  assert.equal(res.cresceram[0].caminho, path.join(raiz, 'cresce'));
+  assert.ok(!res.cresceram.some((r) => r.caminho.endsWith('parada')));
+  assert.match(fs.readFileSync(path.join(s.dados, 'tamanhos.csv'), 'utf8'), /cresce,\d+/);
+});

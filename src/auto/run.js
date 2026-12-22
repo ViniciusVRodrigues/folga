@@ -5,6 +5,7 @@ import { runWorktrees } from './worktrees.js';
 import { runCommons, runArtifacts } from './commons.js';
 import { notify as notifyDefault } from './notify.js';
 import { locationsFor } from '../clean/guard.js';
+import { measure } from '../catalog/util.js';
 
 const GB = 1024 ** 3;
 const HOUR = 3600000;
@@ -34,6 +35,41 @@ function lock(file) {
   return () => fs.rmSync(file, { force: true });
 }
 
+/**
+ * Tamanho de cada filho direto das pastas de `medir`, gravado em `tamanhos.csv` (data,caminho,bytes).
+ * Devolve o que mais cresceu desde a medição anterior.
+ */
+async function measureDirs(dirs, file, quando, measureFn = measure) {
+  const prev = new Map();
+  try {
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).slice(1).filter(Boolean);
+    const last = lines.length ? lines[lines.length - 1].split(',')[0] : null;
+    for (const l of lines) {
+      const [data, ...rest] = l.split(',');
+      if (data !== last) continue;
+      const bytes = Number(rest.pop());
+      prev.set(rest.join(',').toLowerCase(), bytes);
+    }
+  } catch { /* primeira medição */ }
+  const rows = [];
+  for (const dir of dirs) {
+    let ents = [];
+    try { ents = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of ents) {
+      if (e.isSymbolicLink()) continue;
+      const p = path.join(dir, e.name);
+      rows.push({ p, bytes: (await measureFn([p])).size });
+    }
+  }
+  if (!fs.existsSync(file)) fs.writeFileSync(file, 'data,caminho,bytes\n');
+  fs.appendFileSync(file, rows.map((r) => `${quando},${r.p},${r.bytes}`).join('\n') + (rows.length ? '\n' : ''));
+  return rows
+    .map((r) => ({ caminho: r.p, bytes: r.bytes, cresceu: prev.has(r.p.toLowerCase()) ? r.bytes - prev.get(r.p.toLowerCase()) : null }))
+    .filter((r) => r.cresceu != null && r.cresceu > 0)
+    .sort((a, b) => b.cresceu - a.cresceu)
+    .slice(0, 10);
+}
+
 /** Lê o histórico e devolve o espaço livre registrado entre 20 e 26 h atrás (ou null). */
 function freeYesterday(hist, now) {
   let lines;
@@ -51,6 +87,7 @@ function report(res) {
     `- Modo: **${res.modo}**${res.remover ? '' : ' (simulação: nada foi apagado)'}`,
     `- Livre: ${res.livreAntesGB} GB → ${res.livreDepoisGB} GB (meta ${res.metaGB} GB, crítico ${res.criticoGB} GB)`, ''];
   if (res.avisos.length) lines.push('## Para você decidir', '', ...res.avisos.map((a) => `- ${a}`), '');
+  if (res.cresceram?.length) lines.push('## O que mais cresceu desde a rodada anterior', '', ...res.cresceram.map((r) => `- +${gb(r.cresceu)} GB · ${r.caminho} (${gb(r.bytes)} GB)`), '');
   lines.push('## Worktrees', '', '| decisão | motivo | GB | parado (dias) | pasta |', '|---|---|---|---|---|');
   const order = { removido: 0, removeria: 1, falhou: 2, fica: 3 };
   for (const w of [...res.worktrees].sort((a, b) => order[a.decision] - order[b.decision] || (b.bytes || 0) - (a.bytes || 0))) {
@@ -92,9 +129,13 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
         record({ tipo: 'worktree', caminho: w.path, bytes: w.bytes || 0, resultado: w.decision, motivo: w.reason, branch: w.branch, guarda: w.guarda });
       }
     }
-    await runCommons({ apertado, remover, now, env, record, ...(deps.docker ? { docker: deps.docker } : {}), ...(deps.command ? { command: deps.command } : {}) });
+    await runCommons({
+      apertado, remover, now, env, record, dockerCfg: cfg.docker,
+      ...(deps.docker ? { docker: deps.docker } : {}), ...(deps.dockerCmd ? { dockerCmd: deps.dockerCmd } : {}), ...(deps.command ? { command: deps.command } : {}),
+    });
     const artefatos = await runArtifacts(cfg.artefatos, { remover, now, env, record, ...(deps.trash ? { trash: deps.trash } : {}) });
     const livreDepois = await free();
+    const cresceram = cfg.medir.length ? await measureDirs(cfg.medir, path.join(cfg.dados, 'tamanhos.csv'), quando) : [];
 
     // histórico
     const L = locationsFor(env);
@@ -108,7 +149,7 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
     // avisos: só o que é decisão da pessoa
     const avisos = [];
     if (livreDepois < cfg.criticoGB * GB) avisos.push({ k: 'critico', t: `Só ${gb(livreDepois)} GB livres em ${cfg.unidade} mesmo depois da limpeza: escolha o que tirar no folga (npm start).` });
-    if (ontem != null && ontem - gb(livreDepois) > 20) avisos.push({ k: 'queda', t: `${cfg.unidade} perdeu ${Math.round(ontem - gb(livreDepois))} GB em 24 h: algo está enchendo o disco.` });
+    if (ontem != null && ontem - gb(livreDepois) > 20) avisos.push({ k: 'queda', t: `${cfg.unidade} perdeu ${Math.round(ontem - gb(livreDepois))} GB em 24 h: algo está enchendo o disco${cresceram.length ? ` (o que mais cresceu: ${cresceram[0].caminho}, +${gb(cresceram[0].cresceu)} GB)` : ''}.` });
     const presos = wt.worktrees.filter((w) => w.reason === 'ignorado-unico');
     if (presos.length) {
       const total = presos.reduce((s, w) => s + (w.bytes || 0), 0);
@@ -119,7 +160,7 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
 
     const res = {
       quando, modo, remover, metaGB: cfg.metaLivreGB, criticoGB: cfg.criticoGB,
-      livreAntesGB: gb(livreAntes), livreDepoisGB: gb(livreDepois), worktrees: wt.worktrees, acoes, avisos: avisos.map((a) => a.t), artefatos,
+      livreAntesGB: gb(livreAntes), livreDepoisGB: gb(livreDepois), worktrees: wt.worktrees, acoes, cresceram, avisos: avisos.map((a) => a.t), artefatos,
     };
     const relatorio = path.join(cfg.dados, 'relatorio.md');
     fs.writeFileSync(relatorio, report(res));
