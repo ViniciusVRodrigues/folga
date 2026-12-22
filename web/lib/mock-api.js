@@ -186,10 +186,34 @@ function parentOf(path) {
   return i === 2 && /^[A-Za-z]:/.test(m) ? m.slice(0, 3) : m.slice(0, i);
 }
 
+// Tela Memória: PC de 32 GB com Docker e servidores esquecidos.
+function memoryFixture() {
+  const ago = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+  const server = (id, kind, folder, ports, hours, connections, memory, canStop = true) => ({ id, kind, folder, ports, startedAt: ago(hours), connections, memory, canStop, lockReason: canStop ? null : 'claude', openedByClaude: !canStop || id === 'sv1' });
+  return {
+    physical: { total: 32 * GB, available: 4 * GB, used: 28 * GB },
+    commit: { used: 42 * GB, limit: 48 * GB, peak: 45 * GB },
+    programs: [['WSL e Docker (máquina virtual)', 14.2, 6.1, 1], ['Google Chrome', 7.4, 4.8, 46], ['Node.js', 6.3, 3.9, 14], ['Visual Studio Code', 2.9, 1.7, 18], ['Java', 2.1, 1.2, 2],
+      ['Antivírus do Windows', 1.2, 0.8, 1], ['Discord', 0.9, 0.5, 6], ['Spotify', 0.6, 0.3, 5], ['Explorador de Arquivos', 0.3, 0.2, 1]]
+      .map(([name, commit, workingSet, processes]) => ({ name, commit: commit * GB, workingSet: workingSet * GB, processes })),
+    others: { commit: 2.6 * GB, programs: 61 },
+    system: 3.5 * GB,
+    servers: [
+      server('sv1', 'Vite', 'C:\\code\\loja\\web', [5173], 74, 0, 1.4 * GB),
+      server('sv2', 'Spring Boot', 'C:\\code\\loja\\servidor', [8080, 8081], 29, 2, 1.1 * GB),
+      server('sv3', 'Next.js', 'C:\\code\\clientes\\painel-administrativo\\aplicativos\\site-institucional', [3000], 5, 1, 0.7 * GB, false),
+      server('sv4', 'http.server', 'C:\\code\\rascunhos', [8000], 0.4, 0, 24 * MB),
+    ],
+    wsl: { installed: true, running: true, usesDocker: true, engine: 'wsl', ceiling: 16 * GB, ceilingSource: 'default', used: 3.1 * GB, held: 14.2 * GB, hasConfig: false, reclaimOff: false, recommendation: { level: 'set', suggested: 6 * GB } },
+    pagefile: { mode: 'fixed', size: 16 * GB, files: [{ path: 'C:\\pagefile.sys', size: 16 * GB, used: 5.2 * GB, peak: 9.8 * GB }], recommendation: { level: 'raise', suggested: 26 * GB } },
+  };
+}
+
 export function createMockApi({ delay = 120, adminDeclined = false } = {}) {
   const now = Date.now();
   const roots = { 'c:': finalize(buildTreeC(), null, now), 'd:': finalize(buildTreeD(), null, now) };
   let cleanup = buildCleanup(now);
+  const mem = memoryFixture();
   let freeC = 16 * GB;
   let binSize = 3.4 * GB;
   let scanRoot = null, scanRootPath = null, scanPartial = false, scanTimer = null, scanCount = 0, scanState = null, scanAdmin = false;
@@ -371,6 +395,15 @@ export function createMockApi({ delay = 120, adminDeclined = false } = {}) {
     async emptyBin() {
       const freed = binSize; binSize = 0; freeC += freed;
       return wait({ freed });
+    },
+    async memory() { return wait(structuredClone({ ...mem, generatedAt: new Date().toISOString() })); },
+    async memoryStop(id) {
+      const s = mem.servers.find((x) => x.id === id);
+      if (!s) throw new ApiError('STALE_SERVER', 'Esse servidor não está mais rodando.', 409);
+      if (!s.canStop) throw new ApiError('SERVER_LOCKED', 'Servidor aberto por uma sessão do Claude.', 403);
+      mem.servers = mem.servers.filter((x) => x !== s);
+      mem.commit.used -= s.memory;
+      return wait({ status: 'done', freed: s.memory });
     },
     events(handler) { listeners.add(handler); return () => listeners.delete(handler); },
   };

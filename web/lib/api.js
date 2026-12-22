@@ -47,6 +47,8 @@ export function createApi(token) {
     clean: (items) => call('POST', '/api/clean', { items }),
     job: (jobId) => call('GET', '/api/clean/' + encodeURIComponent(jobId)),
     emptyBin: () => call('POST', '/api/recycle-bin/empty', { confirm: true }),
+    memory: () => call('GET', '/api/memory'),
+    memoryStop: (id) => call('POST', '/api/memory/servers/stop', { id, confirm: true }),
     /** handler(nome, dados). Devolve a função que fecha a conexão. */
     events(handler) {
       const es = new EventSource('/api/events?' + q({ t: token }));

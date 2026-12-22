@@ -55,6 +55,7 @@ const PATHS = {
   file: ['M6 3h8l4 4v14H6z', 'M14 3v4h4'],
   lock: ['M6 11h12v9H6z', 'M8 11V8a4 4 0 018 0v3'],
   info: ['M12 3a9 9 0 100 18 9 9 0 000-18z', 'M12 11v6', 'M12 7.5v.01'],
+  memory: ['M7 7h10v10H7z', 'M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4'],
   list: ['M8 6h12M8 12h12M8 18h12', 'M4 6v.01M4 12v.01M4 18v.01'],
 };
 

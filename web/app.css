@@ -261,3 +261,14 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 .measure { align-items: center; }
 .measure-body { display: grid; gap: 6px; flex: 1; min-width: 0; }
 .measure .bar { width: 100%; }
+
+/* ---------- memória ---------- */
+.mem-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+.mem-count { font-weight: 400; white-space: nowrap; }
+.tbl th > .bar { margin-top: 6px; }
+.btn[aria-disabled="true"] { opacity: .5; cursor: progress; }
+@media (max-width: 720px) {
+  .nav { overflow: auto hidden; scrollbar-width: thin; }
+  .nav-list > li { flex: 1 0 auto; min-width: 44px; }
+  .nav-list .nav-link:focus-visible { outline-offset: -3px; }
+}
