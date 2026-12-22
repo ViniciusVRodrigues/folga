@@ -16,6 +16,8 @@ test('protegidos são recusados', async () => {
     process.env.ProgramData || 'C:\\ProgramData', os.homedir(), path.join(os.homedir(), 'Documents'),
     path.join(sysRoot, '$Recycle.Bin'), path.join(sysRoot, 'System Volume Information'),
     path.join(sysRoot, 'pagefile.sys'), path.join(sysRoot, 'hiberfil.sys'), path.join(sysRoot, 'swapfile.sys'),
+    path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Claude-Data', 'x'),
+    path.join(os.homedir(), '.claude', 'projects', 'x', 'sessao.jsonl'),
   ];
   for (const p of cases) {
     const r = await checkPath(p, { allowedRoot: sysRoot });

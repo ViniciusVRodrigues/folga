@@ -1,0 +1,142 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadConfig, defaultConfigPath } from './config.js';
+import { runWorktrees } from './worktrees.js';
+import { runCommons, runArtifacts } from './commons.js';
+import { notify as notifyDefault } from './notify.js';
+import { locationsFor } from '../clean/guard.js';
+
+const GB = 1024 ** 3;
+const HOUR = 3600000;
+const gb = (b) => Math.round((b / GB) * 10) / 10;
+
+async function freeBytes(root) {
+  const s = await fs.promises.statfs(root);
+  return Number(s.bsize) * Number(s.bavail);
+}
+const sizeOf = (p) => { try { return fs.statSync(p).size; } catch { return 0; } };
+const stamp = (d) => {
+  const z = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
+};
+
+/** Trava simples por arquivo: uma execução por vez (a trava vence em 2 h, caso o processo tenha morrido). */
+function lock(file) {
+  try {
+    const fd = fs.openSync(file, 'wx');
+    fs.writeSync(fd, String(process.pid));
+    fs.closeSync(fd);
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    if (Date.now() - fs.statSync(file).mtimeMs < 2 * HOUR) return false;
+    fs.writeFileSync(file, String(process.pid));
+  }
+  return () => fs.rmSync(file, { force: true });
+}
+
+/** Lê o histórico e devolve o espaço livre registrado entre 20 e 26 h atrás (ou null). */
+function freeYesterday(hist, now) {
+  let lines;
+  try { lines = fs.readFileSync(hist, 'utf8').split(/\r?\n/).slice(1); } catch { return null; }
+  for (const l of lines) {
+    const [data, livre] = l.split(',');
+    const t = Date.parse(data?.replace(' ', 'T'));
+    if (t > now - 26 * HOUR && t < now - 20 * HOUR && livre) return Number(livre);
+  }
+  return null;
+}
+
+function report(res) {
+  const lines = [`# folga auto — ${res.quando}`, '',
+    `- Modo: **${res.modo}**${res.remover ? '' : ' (simulação: nada foi apagado)'}`,
+    `- Livre: ${res.livreAntesGB} GB → ${res.livreDepoisGB} GB (meta ${res.metaGB} GB, crítico ${res.criticoGB} GB)`, ''];
+  if (res.avisos.length) lines.push('## Para você decidir', '', ...res.avisos.map((a) => `- ${a}`), '');
+  lines.push('## Worktrees', '', '| decisão | motivo | GB | parado (dias) | pasta |', '|---|---|---|---|---|');
+  const order = { removido: 0, removeria: 1, falhou: 2, fica: 3 };
+  for (const w of [...res.worktrees].sort((a, b) => order[a.decision] - order[b.decision] || (b.bytes || 0) - (a.bytes || 0))) {
+    const extra = w.ignorados ? ` (${w.ignorados.slice(0, 5).join(', ')})` : '';
+    lines.push(`| ${w.decision} | ${w.reason || ''}${extra}${w.guarda ? ` · ${w.guarda}` : ''} | ${w.bytes ? gb(w.bytes) : ''} | ${w.parado ?? ''} | ${w.path} |`);
+  }
+  lines.push('', '## Outros itens', '');
+  for (const a of res.acoes.filter((x) => x.tipo !== 'worktree')) lines.push(`- ${a.resultado} · ${a.tipo} · ${a.bytes ? `${gb(a.bytes)} GB · ` : ''}${a.caminho}`);
+  return lines.join('\n') + '\n';
+}
+
+/**
+ * Uma execução do modo automático. Sem configuração, não faz nada.
+ * Devolve o resumo (ou { desligado: true }). `deps` permite trocar disco, avisos e Docker nos testes.
+ */
+export async function runAuto({ configPath = defaultConfigPath(), env = process.env, now = Date.now(), simular = false, deps = {} } = {}) {
+  const cfg = loadConfig(configPath, env);
+  if (!cfg) return { desligado: true, configPath };
+  const remover = cfg.remover && !simular;
+  fs.mkdirSync(cfg.dados, { recursive: true });
+  const unlock = lock(path.join(cfg.dados, 'auto.lock'));
+  if (!unlock) return { ocupado: true };
+  try {
+    const free = deps.freeBytes || (() => freeBytes(cfg.unidade));
+    const notify = deps.notify || notifyDefault;
+    const acoes = [];
+    const quando = stamp(new Date(now));
+    const record = (a) => acoes.push({ quando, simulado: !remover, ...a });
+    const livreAntes = await free();
+    const apertado = livreAntes < cfg.metaLivreGB * GB;
+    const modo = livreAntes < cfg.criticoGB * GB ? 'critico' : apertado ? 'apertado' : 'normal';
+
+    const wt = await runWorktrees({
+      roots: cfg.raizes, excluir: cfg.excluir, refaziveis: cfg.refaziveis, diasParado: apertado ? Math.max(1, Math.ceil(cfg.diasParado / 2)) : cfg.diasParado,
+      remover, now, ...(deps.worktrees || {}),
+    });
+    for (const w of wt.worktrees) {
+      if (['removido', 'removeria', 'falhou'].includes(w.decision)) {
+        record({ tipo: 'worktree', caminho: w.path, bytes: w.bytes || 0, resultado: w.decision, motivo: w.reason, branch: w.branch, guarda: w.guarda });
+      }
+    }
+    await runCommons({ apertado, remover, now, env, record, ...(deps.docker ? { docker: deps.docker } : {}), ...(deps.command ? { command: deps.command } : {}) });
+    const artefatos = await runArtifacts(cfg.artefatos, { remover, now, env, record, ...(deps.trash ? { trash: deps.trash } : {}) });
+    const livreDepois = await free();
+
+    // histórico
+    const L = locationsFor(env);
+    const vhdx = path.join(L.localAppData, 'Docker', 'wsl', 'disk', 'docker_data.vhdx');
+    const vhdxGB = gb(deps.vhdxBytes ?? sizeOf(vhdx));
+    const ontem = freeYesterday(cfg.historico, now);
+    if (!fs.existsSync(cfg.historico)) fs.writeFileSync(cfg.historico, 'data,livre_gb,vhdx_docker_gb,temp_gb,modo\n');
+    fs.appendFileSync(cfg.historico, `${quando},${gb(livreDepois)},${vhdxGB},,${modo}\n`);
+    fs.appendFileSync(path.join(cfg.dados, 'acoes.jsonl'), acoes.map((a) => JSON.stringify(a)).join('\n') + (acoes.length ? '\n' : ''));
+
+    // avisos: só o que é decisão da pessoa
+    const avisos = [];
+    if (livreDepois < cfg.criticoGB * GB) avisos.push({ k: 'critico', t: `Só ${gb(livreDepois)} GB livres em ${cfg.unidade} mesmo depois da limpeza: escolha o que tirar no folga (npm start).` });
+    if (ontem != null && ontem - gb(livreDepois) > 20) avisos.push({ k: 'queda', t: `${cfg.unidade} perdeu ${Math.round(ontem - gb(livreDepois))} GB em 24 h: algo está enchendo o disco.` });
+    const presos = wt.worktrees.filter((w) => w.reason === 'ignorado-unico');
+    if (presos.length) {
+      const total = presos.reduce((s, w) => s + (w.bytes || 0), 0);
+      avisos.push({ k: 'presos', t: `${presos.length} worktree(s) mergeados e parados (${gb(total)} GB) só ficaram por arquivos ignorados que não se refazem (ex.: ${presos[0].ignorados.slice(0, 3).join(', ')} em ${path.basename(presos[0].path)}). Confira e apague à mão se não servem.` });
+    }
+    if (vhdxGB > cfg.dockerAvisoGB) avisos.push({ k: 'docker', t: `O disco do Docker está com ${vhdxGB} GB: compactar (como administrador) devolve o espaço vazio.` });
+    for (const a of artefatos) avisos.push({ k: `artefato:${a.pasta}`, t: `${a.arquivos} arquivo(s) antigo(s) em ${a.pasta} (${gb(a.bytes)} GB): apague se não precisa mais.` });
+
+    const res = {
+      quando, modo, remover, metaGB: cfg.metaLivreGB, criticoGB: cfg.criticoGB,
+      livreAntesGB: gb(livreAntes), livreDepoisGB: gb(livreDepois), worktrees: wt.worktrees, acoes, avisos: avisos.map((a) => a.t), artefatos,
+    };
+    const relatorio = path.join(cfg.dados, 'relatorio.md');
+    fs.writeFileSync(relatorio, report(res));
+    res.relatorio = relatorio;
+
+    // o mesmo aviso não se repete em 24 h
+    const estadoFile = path.join(cfg.dados, 'estado.json');
+    let estado = {};
+    try { estado = JSON.parse(fs.readFileSync(estadoFile, 'utf8')); } catch { /* primeira vez */ }
+    const novos = avisos.filter((a) => !(estado[a.k] > now - 24 * HOUR));
+    res.avisados = [];
+    if (novos.length && remover) {
+      await notify('Disco: decisão sua', `${novos.map((a) => a.t).join(' ')} Relatório: ${relatorio}`);
+      for (const a of novos) estado[a.k] = now;
+      fs.writeFileSync(estadoFile, JSON.stringify(estado));
+      res.avisados = novos.map((a) => a.t);
+    }
+    return res;
+  } finally { unlock(); }
+}

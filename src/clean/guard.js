@@ -40,6 +40,8 @@ export function protectedReason(p, { env, contents = false } = {}) {
   if (a === low(L.home)) return 'protected';
   for (const d of HOME_FIRST_LEVEL) if (a === low(path.join(L.home, d))) return 'protected';
   if (a === low(L.appData) || a === low(L.localAppData)) return 'protected';
+  // dados do app Claude e transcrições do Claude Code nunca saem
+  if (isInside(abs, path.join(L.localAppData, 'Claude-Data')) || isInside(abs, path.join(L.home, '.claude', 'projects'))) return 'protected';
   if (isInside(abs, L.windir)) {
     const ok = WINDIR_ALLOWED.some((s) => {
       const root = path.join(L.windir, s);

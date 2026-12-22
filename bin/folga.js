@@ -2,10 +2,31 @@
 // Precisa vir antes de qualquer módulo que faça I/O.
 process.env.UV_THREADPOOL_SIZE ??= '32';
 
+const args = process.argv.slice(2);
+
+if (args[0] === 'auto') {
+  // Modo automático, sem tela (tarefa agendada). Só age com a configuração local; simula por padrão.
+  const { runAuto } = await import('../src/auto/run.js');
+  const c = args.indexOf('--config');
+  try {
+    const res = await runAuto({ simular: args.includes('--simular'), ...(c !== -1 ? { configPath: args[c + 1] } : {}) });
+    if (res.desligado) console.log(`folga auto: desligado (sem ${res.configPath}); nada feito.`);
+    else if (res.ocupado) console.log('folga auto: outra execução em andamento; nada feito.');
+    else {
+      const n = (d) => res.worktrees.filter((w) => w.decision === d).length;
+      console.log(`folga auto: modo ${res.modo}${res.remover ? '' : ' (simulação)'}; livre ${res.livreAntesGB} -> ${res.livreDepoisGB} GB; worktrees: ${n('removido')} removidos, ${n('removeria')} removeria, ${n('falhou')} falharam, ${n('fica')} ficam.`);
+      for (const a of res.avisos) console.log(`aviso: ${a}`);
+      console.log(`relatório: ${res.relatorio}`);
+    }
+    process.exit(0);
+  } catch (e) {
+    console.error(`folga auto: ${e.message}`);
+    process.exit(1);
+  }
+}
+
 const { execFile } = await import('node:child_process');
 const { startServer } = await import('../src/server.js');
-
-const args = process.argv.slice(2);
 let port = 0;
 const i = args.indexOf('--port');
 if (i !== -1) {
