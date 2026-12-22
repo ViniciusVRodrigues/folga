@@ -37,7 +37,7 @@ export function register(router, ctx) {
     for (const w of wanted) {
       const e = map.get(w.id);
       if (e.action === 'guided') throw new HttpError(400, 'BAD_REQUEST', `O item ${w.id} é guiado e não é limpo pelo app.`);
-      if (!['trash', 'trash-contents', 'command', 'admin-contents'].includes(e.method)) throw new HttpError(400, 'BAD_REQUEST', `O item ${w.id} não tem limpeza.`);
+      if (!['trash', 'trash-contents', 'command', 'admin-contents', 'admin-task'].includes(e.method)) throw new HttpError(400, 'BAD_REQUEST', `O item ${w.id} não tem limpeza.`);
       if (w.mode === 'delete' && !e.regenerable) throw new HttpError(400, 'BAD_REQUEST', `O item ${w.id} não pode ser apagado de vez.`);
     }
     // normais primeiro, admin depois
@@ -77,7 +77,7 @@ export function register(router, ctx) {
     for (const id of ids) {
       const e = map.get(id);
       if (!e.needsAdmin) throw new HttpError(400, 'BAD_REQUEST', `O item ${id} não é de administrador.`);
-      entries.push({ id, paths: e.paths });
+      entries.push({ id, paths: e.paths, task: e.adminTask });
     }
     try { return buildAdminScript(entries, { env }); } catch { throw new HttpError(400, 'BAD_REQUEST', 'Caminho não permitido.'); }
   });

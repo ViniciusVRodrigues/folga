@@ -5,7 +5,7 @@ import { checkPath, isInside } from './guard.js';
 import { removeTree, reasonOf } from './remove.js';
 import { binInfo as binInfoDefault, wouldBePermanent } from './bin.js';
 import { runCommand } from './commands.js';
-import { buildAdminScript, runElevated } from './admin.js';
+import { buildAdminScript, runElevated, adminTaskSize } from './admin.js';
 import { run } from './exec.js';
 import { measure } from '../catalog/util.js';
 
@@ -149,14 +149,18 @@ export async function runJob(job, plan, { events, deps, env }) {
   if (admin.length) {
     for (const a of admin) emit(a.id, 'running');
     try {
-      const { script } = buildAdminScript(admin.map((a) => ({ id: a.id, paths: a.entry.paths })), { env });
+      const { script } = buildAdminScript(admin.map((a) => ({ id: a.id, paths: a.entry.paths, task: a.entry.adminTask })), { env });
+      // itens sem pasta lida pelo app (cmdlet) são medidos pelo próprio Windows
+      const sizeOf = async (a) => (a.entry.method === 'admin-task'
+        ? (await adminTaskSize(a.entry.adminTask, deps.exec)) ?? 0
+        : (await measure(a.entry.paths)).size);
       const before = new Map();
-      for (const a of admin) before.set(a.id, (await measure(a.entry.paths)).size);
+      for (const a of admin) before.set(a.id, await sizeOf(a));
       const r = await deps.runAdmin(script);
       for (const a of admin) {
         if (r.declined) { push(a.id, { status: 'failed', freed: 0, reason: 'admin-declined' }); continue; }
         if (!r.ok) { push(a.id, { status: 'failed', freed: 0, reason: 'access-denied' }); continue; }
-        const after = (await measure(a.entry.paths)).size;
+        const after = await sizeOf(a);
         const freed = Math.max(0, before.get(a.id) - after);
         push(a.id, { status: 'done', freed, perm: freed, reason: after > 0 ? 'in-use' : null });
       }

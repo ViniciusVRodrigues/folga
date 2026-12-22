@@ -8,74 +8,11 @@ const j = path.join;
 const DAY = 86400000;
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 
-/* ---------------- Navegadores ---------------- */
-
-const CHROMIUM = [
-  { key: 'chrome', name: 'Chrome', dir: (L) => j(L.localAppData, 'Google', 'Chrome', 'User Data') },
-  { key: 'edge', name: 'Edge', dir: (L) => j(L.localAppData, 'Microsoft', 'Edge', 'User Data') },
-  { key: 'brave', name: 'Brave', dir: (L) => j(L.localAppData, 'BraveSoftware', 'Brave-Browser', 'User Data') },
-];
-const CACHE_DIRS = ['Cache', 'Code Cache', 'GPUCache'];
-const SITE_DIRS = ['Service Worker', 'WebStorage'];
-
 async function existing(paths) {
   const out = [];
   for (const p of paths) if (await isDir(p)) out.push(p);
   return out;
 }
-
-export async function browserItems(L) {
-  const items = [];
-  for (const b of CHROMIUM) {
-    const profiles = await listDirs(b.dir(L), (n) => n === 'Default' || /^Profile \d+$/.test(n));
-    for (const prof of profiles) {
-      const pname = path.basename(prof);
-      const cache = await existing(CACHE_DIRS.map((d) => j(prof, d)));
-      const cm = cache.length ? await measure(cache) : null;
-      if (cm && cm.size) {
-        items.push(makeItem({
-          id: dynId(`browsers.${b.key}.cache`, prof), category: 'browsers', group: b.name,
-          name: `${b.name} (${pname}): cache`,
-          whatItIs: 'Cópias de páginas, imagens e scripts que o navegador guarda para abrir sites mais rápido.',
-          afterCleaning: 'Os sites carregam de novo e podem abrir mais devagar na primeira visita. Você continua logado.',
-          risk: 'low', action: 'clean', method: 'trash-contents', regenerable: true, preselect: true,
-          paths: cache, roots: [prof], size: cm.size, unreadable: cm.unreadable > 0,
-        }));
-      }
-      const site = await existing(SITE_DIRS.map((d) => j(prof, d)));
-      const sm = site.length ? await measure(site) : null;
-      if (sm && sm.size) {
-        items.push(makeItem({
-          id: dynId(`browsers.${b.key}.sitedata`, prof), category: 'browsers', group: b.name,
-          name: `${b.name} (${pname}): dados de sites offline`,
-          whatItIs: 'Dados que sites guardam no navegador para funcionar offline e abrir rápido (Service Worker e WebStorage).',
-          afterCleaning: 'Alguns sites perdem dados salvos localmente e funcionam sem internet só depois de abrir de novo. Senhas e cookies não são tocados.',
-          risk: 'medium', action: 'clean', method: 'trash-contents', regenerable: false, preselect: false,
-          paths: site, roots: [prof], size: sm.size, unreadable: sm.unreadable > 0,
-        }));
-      }
-    }
-  }
-  // Firefox: cache fica em Local, por perfil
-  const ffProfiles = await listDirs(j(L.localAppData, 'Mozilla', 'Firefox', 'Profiles'));
-  for (const prof of ffProfiles) {
-    const cache = await existing([j(prof, 'cache2')]);
-    const fm = cache.length ? await measure(cache) : null;
-    if (!fm || !fm.size) continue;
-    items.push(makeItem({
-      id: dynId('browsers.firefox.cache', prof), category: 'browsers', group: 'Firefox',
-      name: `Firefox (${path.basename(prof)}): cache`,
-      whatItIs: 'Cópias de páginas e imagens que o navegador guarda para abrir sites mais rápido.',
-      afterCleaning: 'Os sites carregam de novo e podem abrir mais devagar na primeira visita. Você continua logado.',
-      risk: 'low', action: 'clean', method: 'trash-contents', regenerable: true, preselect: true,
-      paths: cache, roots: [prof], size: fm.size, unreadable: fm.unreadable > 0,
-    }));
-  }
-  return items;
-}
-
-/** Grupos verificados por `browserItems`, mesmo quando vazios. */
-export const BROWSER_GROUPS = ['Chrome', 'Edge', 'Brave', 'Firefox'];
 
 /* ---------------- Steam ---------------- */
 

@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { runCatalog, buildResponse, buildCleanupMap } from '../src/catalog/index.js';
 import { knownLocations } from '../src/platform/win32.js';
-import { browserItems } from '../src/catalog/detectors.js';
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'folga-cat-'));
 const home = path.join(base, 'home');
@@ -44,18 +43,6 @@ before(() => {
   w(path.join(home, 'src', 'p', 'node_modules', 'm', 'i.js'));
 });
 after(() => fs.rmSync(base, { recursive: true, force: true }));
-
-test('navegador: só Cache/Code Cache/GPUCache (baixo) e Service Worker (médio), nunca dados da pessoa', async () => {
-  const items = await browserItems(L);
-  const cache = items.find((i) => i.id.startsWith('browsers.chrome.cache:'));
-  const site = items.find((i) => i.id.startsWith('browsers.chrome.sitedata:'));
-  assert.equal(cache.risk, 'low');
-  assert.equal(site.risk, 'medium');
-  assert.equal(site.preselect, false);
-  for (const p of items.flatMap((i) => [...i.paths, ...i.roots])) {
-    assert.ok(!/Cookies|Login Data|Local Storage|IndexedDB|Web Data/i.test(p), p);
-  }
-});
 
 test('refresh: itens medidos, ids e mapa do servidor', async () => {
   const r = await runCatalog(opts());
