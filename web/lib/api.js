@@ -46,6 +46,8 @@ export function createApi(token) {
     adminScript: (ids) => call('GET', '/api/admin-script?' + q({ items: ids.join(',') })),
     clean: (items) => call('POST', '/api/clean', { items }),
     job: (jobId) => call('GET', '/api/clean/' + encodeURIComponent(jobId)),
+    startup: () => call('GET', '/api/startup'),
+    startupSet: (id, enabled) => call('POST', '/api/startup/set', { id, enabled }),
     emptyBin: () => call('POST', '/api/recycle-bin/empty', { confirm: true }),
     memory: () => call('GET', '/api/memory'),
     memoryStop: (id) => call('POST', '/api/memory/servers/stop', { id, confirm: true }),

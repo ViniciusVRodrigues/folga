@@ -13,6 +13,7 @@ import { renderCategory } from './views/category.js';
 import { renderScan, renderLarge } from './views/scan.js';
 import { renderClean } from './views/clean.js';
 import { renderMemory } from './views/memory.js';
+import { renderStartup } from './views/startup.js';
 import { openCleanModal, confirmDialog } from './views/modal.js';
 
 // ---------- token ----------
@@ -82,7 +83,7 @@ ctx.toast = toast;
 // ---------- roteamento ----------
 function parseRoute() {
   const [r, p] = (location.hash.replace(/^#\/?/, '') || 'summary').split('/');
-  const known = ['summary', 'map', 'cat', 'large', 'scan', 'clean', 'memory'];
+  const known = ['summary', 'map', 'cat', 'large', 'scan', 'clean', 'memory', 'startup'];
   return { route: known.includes(r) ? r : 'summary', param: p || null };
 }
 
@@ -95,7 +96,7 @@ ctx.render = ({ focus = false } = {}) => {
   const views = {
     summary: () => renderSummary(ctx), map: () => renderMap(ctx),
     cat: () => renderCategory(ctx, param), large: () => renderLarge(ctx), scan: () => renderScan(ctx), clean: () => renderClean(ctx),
-    memory: () => renderMemory(ctx),
+    memory: () => renderMemory(ctx), startup: () => renderStartup(ctx, param),
   };
   const el = views[route]();
   clear(mainEl).append(el);
@@ -140,7 +141,8 @@ function renderNav() {
       h('ul', null, cats.map((c) => h('li', null, link('#/cat/' + c.id, 'folder', c.name, route === 'cat' && param === c.id ? 'page' : null, 'nav-sub', h('span', { class: 'num nav-size' }, formatBytes(c.size))))))),
     h('li', null, link('#/large', 'file', t('nav.large'), cur('large'))),
     h('li', null, link('#/scan', 'search', t('nav.scanShort'), cur('scan'))),
-    h('li', null, link('#/memory', 'memory', t('nav.memory'), cur('memory')))));
+    h('li', null, link('#/memory', 'memory', t('nav.memory'), cur('memory'))),
+    h('li', null, link('#/startup', 'power', t('nav.startup'), cur('startup')))));
 }
 
 // ---------- barra de seleção ----------

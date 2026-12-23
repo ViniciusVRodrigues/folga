@@ -43,7 +43,7 @@ export function openDialog({ title, body, footer, origin, wide = false }) {
   return { close, el: dlg };
 }
 
-export function confirmDialog({ title, text, confirmLabel, origin }) {
+export function confirmDialog({ title, text, confirmLabel, origin, tone = 'danger' }) {
   return new Promise((resolve) => {
     let answered = false;
     const answer = (v) => { if (!answered) { answered = true; resolve(v); } d.close(); };
@@ -52,7 +52,7 @@ export function confirmDialog({ title, text, confirmLabel, origin }) {
       body: h('p', null, text),
       footer: [
         h('button', { class: 'btn', type: 'button', 'data-initial': '', onclick: () => answer(false) }, t('action.cancel')),
-        h('button', { class: 'btn btn-danger', type: 'button', onclick: () => answer(true) }, confirmLabel),
+        h('button', { class: 'btn btn-' + tone, type: 'button', onclick: () => answer(true) }, confirmLabel),
       ],
     });
     // Esc e clique fora fecham sem responder: resolve como falso.
