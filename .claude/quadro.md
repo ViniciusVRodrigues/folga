@@ -10,4 +10,5 @@
 | FOLGA-6 | Inicialização e segundo plano: o que abre com o Windows e o que roda sem necessidade (a pessoa decide cada um) | Feito (PR #15, 25bc985) | `openspec/changes/archive/2026-12-23-inicializacao` · issue #8 |
 | FOLGA-7 | Painel de saúde: disco, memória e Docker ao longo do tempo, a partir dos registros da rotina | Feito (PR #16, 1402465) | `openspec/changes/archive/2026-12-23-painel-saude` · issue #9 |
 | FOLGA-8 | Lote das telas: telas mais enxutas, pasta do mapa que sobrevive ao recarregar, sem layout de celular | Feito (PR #12) | sem change; `design-visual.md` e `openspec/specs/ui/spec.md` |
-| FOLGA-9 | Atualização automática pelo git, ao abrir e antes de cada limpeza | Feito | `openspec/changes/archive/2026-12-23-atualizacao` · issue #18 |
+| FOLGA-9 | Atualização automática pelo git, ao abrir e antes de cada limpeza | Feito (PR #20, c7ff69b) | `openspec/changes/archive/2026-12-23-atualizacao` · issue #18 |
+| FOLGA-10 | Telas instantâneas: índice do disco atualizado pelo diário do Windows | Feito | `openspec/changes/archive/2026-12-23-telas-instantaneas` · issue #19 |
