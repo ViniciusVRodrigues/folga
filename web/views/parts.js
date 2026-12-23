@@ -17,7 +17,7 @@ export function adminChip() {
   return h('span', { class: 'badge badge-admin' }, icon('shield'), h('span', null, t('item.needsAdmin')));
 }
 
-const IN_USE = { session: k('inUse.session'), process: k('inUse.process'), linked: k('inUse.linked'), recent: k('inUse.recent') };
+const IN_USE = { session: k('inUse.session'), process: k('inUse.process'), linked: k('inUse.linked'), recent: k('inUse.recent'), unknown: k('inUse.unknown') };
 export const inUseText = (kind) => t(IN_USE[kind] || IN_USE.recent);
 export function inUseBadge(kind) {
   return h('span', { class: 'badge risk-medium badge-inuse', title: inUseText(kind) }, icon('alert-triangle'), h('span', null, t('inUse.badge')), h('span', { class: 'sr' }, ': ' + inUseText(kind)));

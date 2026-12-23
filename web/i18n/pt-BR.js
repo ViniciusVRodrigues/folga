@@ -107,6 +107,7 @@ export const messages = {
   'inUse.process': 'Um programa está rodando neste projeto.',
   'inUse.linked': 'Outra pasta do projeto depende desta.',
   'inUse.recent': 'Projeto mexido nos últimos 3 dias.',
+  'inUse.unknown': 'Não deu para conferir se está em uso.',
   'inUse.confirm': { one: 'Apagar também o item em uso', other: 'Apagar também os {n} itens em uso' },
 
   'modal.title': 'Confirmar a limpeza',

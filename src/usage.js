@@ -32,7 +32,10 @@ export function openSessions(dir = path.join(os.homedir(), '.claude', 'sessions'
   for (const n of names) {
     try {
       const s = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
-      if (typeof s.cwd === 'string' && path.isAbsolute(s.cwd) && alive(s.pid)) out.add(path.resolve(s.cwd));
+      if (typeof s.cwd === 'string' && path.isAbsolute(s.cwd) && alive(s.pid)) {
+        out.add(path.resolve(s.cwd));
+        try { out.add(fs.realpathSync.native(s.cwd)); } catch { /* a pasta sumiu */ } // aberta por um link ou nome curto
+      }
     } catch { /* arquivo sendo gravado */ }
   }
   return [...out];
@@ -40,14 +43,16 @@ export function openSessions(dir = path.join(os.homedir(), '.claude', 'sessions'
 
 /**
  * Alguma dessas sessões usa `p`? Sessão num worktree usa tudo dentro dele, inclusive worktrees aninhados. No repositório
- * principal, usa só o que é dele: os worktrees guardados ali dentro têm as próprias sessões.
+ * principal, ou numa pasta sem git, usa só o que é dela: os repositórios e worktrees guardados ali dentro têm as próprias
+ * sessões. Sessão na raiz da unidade ou no perfil da pessoa não prende tudo o que há embaixo.
  */
 export function sessionUses(p, cwds) {
   const mine = gitTop(p);
   return cwds.some((cwd) => {
     if (isInside(cwd, p)) return true;
     const t = gitTop(cwd);
-    return !!t && (isInside(t.top, p) || (isInside(p, t.top) && (t.linked || (!!mine && low(mine.top) === low(t.top)))));
+    if (!t) return isInside(p, cwd) && !(mine && isInside(mine.top, cwd)) && path.dirname(cwd) !== cwd && low(cwd) !== low(os.homedir());
+    return (isInside(t.top, p) || (isInside(p, t.top) && (t.linked || (!!mine && low(mine.top) === low(t.top)))));
   });
 }
 
@@ -82,13 +87,12 @@ function gitDirs(top) {
 }
 
 /**
- * Retrato do que está em uso agora. `of(p)` devolve 'session' | 'process' | 'linked' | 'recent' | null.
+ * O que está em uso. `of(p)` devolve 'session' | 'process' | 'linked' | 'recent' | 'unknown' (não deu para conferir) | null.
  * `processes`: texto com as linhas de comando de tudo o que roda (null: não olha).
  */
 export function createUsage({ home = os.homedir(), now = Date.now(), processes = commandLines } = {}) {
   const claude = path.join(home, '.claude');
-  const cwds = openSessions(path.join(claude, 'sessions'));
-  const running = Promise.resolve(processes?.()).then((s) => (s || '').toLowerCase().replaceAll('/', '\\').replace(/\\{2,}/g, '\\'), () => '');
+  const running = Promise.resolve(processes?.()).then((s) => (s || '').toLowerCase().replaceAll('/', '\\').replace(/\\{2,}/g, '\\'), () => null);
   const memo = new Map();
   const once = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); };
 
@@ -112,10 +116,12 @@ export function createUsage({ home = os.homedir(), now = Date.now(), processes =
   });
 
   async function find(p) {
-    if (sessionUses(p, cwds)) return 'session';
+    // lidas a cada pergunta: uma sessão pode abrir no meio de uma limpeza longa
+    if (sessionUses(p, openSessions(path.join(claude, 'sessions')))) return 'session';
     // o projeto dono da pasta que se refaz (node_modules, dist...), ou a própria pasta
     const project = ARTIFACTS[path.basename(p)] ? path.dirname(p) : null;
     const text = await running;
+    if (text === null) return 'unknown';
     for (const d of new Set([low(p), low(project || p)])) if (text.includes(d.replace(/\\$/, '') + '\\')) return 'process';
     const top = gitTop(p);
     const g = top && gitDirs(top.top);

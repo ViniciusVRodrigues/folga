@@ -12,4 +12,5 @@
 | FOLGA-8 | Lote das telas: telas mais enxutas, pasta do mapa que sobrevive ao recarregar, sem layout de celular | Feito (PR #12) | sem change; `design-visual.md` e `openspec/specs/ui/spec.md` |
 | FOLGA-9 | Atualização automática pelo git, ao abrir e antes de cada limpeza | Feito (PR #20, c7ff69b) | `openspec/changes/archive/2026-12-23-atualizacao` · issue #18 |
 | FOLGA-10 | Telas instantâneas: índice do disco atualizado pelo diário do Windows | Feito (PR #21, 86a65a5; segundo lote no PR #22, 5c2b24e) | `openspec/changes/archive/2026-12-23-telas-instantaneas` · issue #19 |
-| FOLGA-11 | Uso prático: leitura rápida com permissão, apagar pelo mapa e exclusão em paralelo | Feito (PR deste cartão); esperando a pessoa: aceitar o UAC para medir a leitura no C: | `openspec/changes/archive/2026-12-23-uso-pratico` · issue #23 |
+| FOLGA-11 | Uso prático: leitura rápida com permissão, apagar pelo mapa e exclusão em paralelo | Feito (PR #24, 2b05e76); esperando a pessoa: aceitar o UAC para medir a leitura no C: | `openspec/changes/archive/2026-12-23-uso-pratico` · issue #23 |
+| FOLGA-12 | Projeto em uso não sai sem confirmação, registro do que foi apagado, e mapa na hora ao abrir | Feito (PR deste cartão) | sem change; `openspec/specs/clean/spec.md` e `auto/spec.md` · issue #25 |

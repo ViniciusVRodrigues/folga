@@ -66,6 +66,29 @@ test('cada sinal de uso é visto, e o worktree parado segue livre mesmo com sess
   assert.equal(await u.of(path.join(main, '.claude')), 'session', 'pasta que contém um worktree em uso');
 });
 
+test('sessão em pasta sem git, sessão que abre depois e falha ao ler os processos também seguram', async (t) => {
+  const { base, home, p } = fixture(t);
+  const solto = path.join(base, 'solto');
+  write(path.join(solto, 'ui', 'package.json'), '{}');
+  write(path.join(solto, 'ui', 'node_modules', 'pkg', 'i.js'));
+  fs.renameSync(path.join(base, 'repos'), path.join(solto, 'repos')); // repositório guardado dentro da pasta sem git
+  age(solto);
+  const parado = path.join(solto, path.relative(base, p.parado));
+  for (const wt of ['parado']) fs.writeFileSync(path.join(parado, '.git'), `gitdir: ${path.join(solto, 'repos', 'main', '.git', 'worktrees', wt)}\n`);
+  fs.utimesSync(path.join(parado, '.git'), OLD, OLD); fs.utimesSync(parado, OLD, OLD);
+  const nm = path.join(solto, 'ui', 'node_modules');
+  assert.equal(await createUsage({ home, processes: null }).of(nm), null);
+  const u = createUsage({ home, processes: null });
+  write(path.join(home, '.claude', 'sessions', '4.json'), JSON.stringify({ pid: process.pid, cwd: solto }));
+  assert.equal(await u.of(nm), 'session');
+  assert.equal(await u.of(path.join(parado, 'node_modules')), null, 'o repositório de dentro tem as próprias sessões');
+  fs.symlinkSync(parado, path.join(base, 'atalho'), 'junction');
+  write(path.join(home, '.claude', 'sessions', '5.json'), JSON.stringify({ pid: process.pid, cwd: path.join(base, 'atalho') }));
+  assert.equal(await createUsage({ home, processes: null }).of(path.join(parado, 'node_modules')), 'session', 'sessão aberta por um link');
+  const outro = path.join(solto, 'repos', 'main', '.claude', 'worktrees', 'alvo', 'node_modules');
+  assert.equal(await createUsage({ home, processes: async () => { throw new Error('sem resposta'); } }).of(outro), 'unknown');
+});
+
 test('limpar pela tela: o que está em uso só sai com o sim à parte, e o registro diz o que saiu', async (t) => {
   const { base, home, p, processes } = fixture(t);
   const file = path.join(base, 'log', 'limpezas.jsonl');
