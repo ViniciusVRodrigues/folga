@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startServer } from '../src/server.js';
 import { createUsage } from '../src/usage.js';
+import { createGitState } from '../src/git-state.js';
 import { createCleanLog } from '../src/clean/log.js';
 import { execFileSync } from 'node:child_process';
 import { claudeProjectDir } from '../src/auto/worktrees.js';
@@ -82,6 +83,11 @@ test('sessão em pasta sem git, sessão que abre depois e falha ao ler os proces
   const u = createUsage({ home, processes: null });
   write(path.join(home, '.claude', 'sessions', '4.json'), JSON.stringify({ pid: process.pid, cwd: solto }));
   assert.equal(await u.of(nm), 'session');
+  fs.mkdirSync(path.join(base, 'outro', 'src'), { recursive: true });
+  write(path.join(base, 'outro', 'node_modules', 'x', 'i.js'));
+  age(path.join(base, 'outro'));
+  write(path.join(home, '.claude', 'sessions', '6.json'), JSON.stringify({ pid: process.pid, cwd: path.join(base, 'outro', 'src') }));
+  assert.equal(await createUsage({ home, processes: null }).of(path.join(base, 'outro', 'node_modules')), 'session', 'sessão numa pasta do projeto');
   assert.equal(await u.of(path.join(parado, 'node_modules')), null, 'o repositório de dentro tem as próprias sessões');
   fs.symlinkSync(parado, path.join(base, 'atalho'), 'junction');
   write(path.join(home, '.claude', 'sessions', '5.json'), JSON.stringify({ pid: process.pid, cwd: path.join(base, 'atalho') }));
@@ -144,6 +150,10 @@ test('pasta com arquivo versionado não é oferecida, e a que o git não conhece
 
 test('no mapa, a pasta do git avisa mesmo com o projeto parado', async (t) => {
   const { base, at } = gitFixture(t);
+  assert.equal(await createGitState()(at('app', 'gerado', 'build')), 'ignored');
+  fs.mkdirSync(at('app', 'gerado', 'build', 'clone', '.git'), { recursive: true });
+  assert.equal(await createGitState()(at('app', 'gerado', 'build')), 'unsaved', 'outro repositório dentro da pasta ignorada');
+  fs.rmSync(at('app', 'gerado', 'build', 'clone'), { recursive: true });
   const u = createUsage({ home: path.join(base, 'home'), processes: null, now: Date.now() + 90 * 86400000 });
   assert.deepEqual(
     await Promise.all([at('app', 'codigo'), at('app', 'codigo', 'build'), at('app', 'CODIGO', 'Build'), at('app', 'novo', 'build'), at('app', 'gerado', 'build'), at('app'), at(), at('quebrado', 'build')].map((p) => u.of(p))),

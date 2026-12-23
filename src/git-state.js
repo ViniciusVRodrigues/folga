@@ -15,6 +15,19 @@ export function gitTop(p) {
   }
 }
 
+/** Há outro repositório guardado ali dentro? O git de fora só vê uma pasta ignorada. */
+async function holdsRepo(dir) {
+  let budget = 300;
+  async function go(d, left) {
+    if (budget-- <= 0) return false;
+    const ents = await fs.promises.readdir(d, { withFileTypes: true }).catch(() => []);
+    if (ents.some((e) => e.name === '.git')) return true;
+    if (left) for (const e of ents) if (e.isDirectory() && !e.isSymbolicLink() && e.name !== 'node_modules' && await go(path.join(d, e.name), left - 1)) return true;
+    return false;
+  }
+  return go(dir, 2);
+}
+
 /**
  * Consulta o git, juntando num comando só o que é perguntado no mesmo instante sobre o mesmo repositório.
  * A resposta: 'tracked' (há arquivo versionado), 'unsaved' (há arquivo que o git não versiona nem ignora: pode ser
@@ -51,6 +64,9 @@ export function createGitState() {
       b.done = new Promise((r) => { setTimeout(r, 5); }).then(() => { waiting.delete(t.top); return ask(t.top, b.rels); });
     }
     b.rels.push(rel);
-    try { return (await b.done).get(rel); } catch { return 'error'; }
+    try {
+      const s = (await b.done).get(rel);
+      return s === 'ignored' && GENERIC.has(path.basename(abs).toLowerCase()) && await holdsRepo(abs) ? 'unsaved' : s;
+    } catch { return 'error'; }
   };
 }

@@ -113,9 +113,11 @@ export function createUsage({ home = os.homedir(), now = Date.now(), processes =
 
   async function find(p) {
     // lidas a cada pergunta: uma sessão pode abrir no meio de uma limpeza longa
-    if (sessionUses(p, openSessions(path.join(claude, 'sessions')))) return 'session';
+    const cwds = openSessions(path.join(claude, 'sessions'));
     // o projeto dono da pasta que se refaz (node_modules, dist...), ou a própria pasta
     const project = ARTIFACTS[path.basename(p)] ? path.dirname(p) : null;
+    // sem git não se sabe a raiz: sessão em qualquer pasta do projeto conta
+    if (sessionUses(p, cwds) || (project && !gitTop(project) && cwds.some((c) => isInside(c, project)))) return 'session';
     const text = await running;
     if (text === null) return 'unknown';
     for (const d of new Set([low(p), low(project || p)])) if (text.includes(d.replace(/\\$/, '') + '\\')) return 'process';
