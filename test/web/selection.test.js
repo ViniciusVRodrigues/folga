@@ -38,12 +38,14 @@ test('pedido só leva itens selecionáveis e o modo vale só se regenerável', (
     assert.equal(r.mode, modeOf(sel, it));
   }
 });
-test('item médio exige confirmação explícita', () => {
-  const med = [...index.values()].find((e) => e.item.risk === 'medium' && e.item.action === 'clean');
+test('só o que sai de vez e não se refaz exige confirmação explícita', () => {
+  const med = [...index.values()].find((e) => e.item.risk === 'medium' && e.item.action === 'clean' && !e.item.permanent);
   assert.ok(med);
   const sel = createSelection();
   sel.add(med.item.id);
-  const model = buildModel(sel, categories);
+  assert.equal(buildModel(sel, categories).needsAck, false, 'da Lixeira dá para voltar');
+  const cats = [{ id: 'c', name: 'C', items: [{ ...med.item, permanent: true }] }];
+  const model = buildModel(sel, cats);
   assert.equal(model.needsAck, true);
   assert.equal(canConfirm(model, false), false);
   assert.equal(canConfirm(model, true), true);
@@ -54,4 +56,14 @@ test('item permanente leva confirmPermanent no pedido', () => {
   const sel = createSelection();
   sel.replace(['x.perm']);
   assert.deepEqual(buildRequest(sel, idx), [{ id: 'x.perm', mode: 'trash', confirmPermanent: true }]);
+});
+
+test('pasta marcada no mapa já leva o que está dentro dela', () => {
+  const pick = (p, size) => ({ id: 'p:' + p, name: p, size, risk: 'medium', action: 'clean', paths: [p], pick: true });
+  const items = [pick('C:\\a', 100), pick('C:\\a\\b\\c.bin', 40), pick('C:\\ab', 5)];
+  const idx = indexItems([{ id: 'picks', name: 'P', items }]);
+  const sel = createSelection();
+  sel.replace(items.map((i) => i.id));
+  assert.deepEqual(selectionTotals(sel, idx), { count: 2, size: 105 });
+  assert.deepEqual(buildRequest(sel, idx).map((x) => x.id), ['p:C:\\a', 'p:C:\\ab']);
 });

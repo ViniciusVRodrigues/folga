@@ -210,6 +210,8 @@ function memoryFixture() {
   };
 }
 
+const LOCKED = /^C:\\(Windows|Program|pagefile|hiberfil|Users$|Users\\pessoa$)/i;
+
 export function createMockApi({ delay = 120, adminDeclined = false, health } = {}) {
   const now = Date.now();
   const roots = { 'c:': finalize(buildTreeC(), null, now), 'd:': finalize(buildTreeD(), null, now) };
@@ -287,7 +289,7 @@ export function createMockApi({ delay = 120, adminDeclined = false, health } = {
         path: node.path, name: node.name, size: node.size, alloc: node.size, files: node.items, dirs: 0,
         noAccess: !!node.noAccess, partial: scanPartial,
         parent: node.path === scanRootPath ? null : parentOf(node.path),
-        children: shown.map((c) => ({ name: c.name, path: c.path, type: c.type, size: c.size, alloc: c.size, items: c.items, noAccess: !!c.noAccess, mtime: c.mtime })),
+        children: shown.map((c) => ({ name: c.name, path: c.path, type: c.type, size: c.size, alloc: c.size, items: c.items, noAccess: !!c.noAccess, mtime: c.mtime, id: 'p:' + c.path, locked: LOCKED.test(c.path) })),
       };
       if (rest.length) res.more = { count: rest.length, size: rest.reduce((s, c) => s + c.size, 0) };
       return wait(res);
@@ -303,7 +305,7 @@ export function createMockApi({ delay = 120, adminDeclined = false, health } = {
         ['C:\\Users\\pessoa\\Documents\\java_pid4128.hprof', 2.2 * GB, 'hprof', 40],
         ['C:\\Users\\pessoa\\Videos\\viagem-2023.mp4', 1.8 * GB, 'mp4', 330], ['C:\\Backups\\fotos.zip', 0.9 * GB, 'zip', 500],
         ['C:\\Users\\pessoa\\Videos\\tutorial.mkv', 0.6 * GB, 'mkv', 60],
-      ].filter((f) => f[1] >= min).map(([path, size, ext, age]) => ({ path, size, ext, mtime: new Date(now - age * DAY).toISOString() }));
+      ].filter((f) => f[1] >= min).map(([path, size, ext, age]) => ({ path, size, ext, mtime: new Date(now - age * DAY).toISOString(), id: 'p:' + path, locked: LOCKED.test(path) }));
       return wait({ files });
     },
     // Igual ao servidor real: 202 na hora; progresso por evento; GET só depois de medir (antes: 409 NO_SCAN).
@@ -348,6 +350,7 @@ export function createMockApi({ delay = 120, adminDeclined = false, health } = {
     },
     async clean(items) {
       const all = new Map(cleanup.flatMap((c) => c.items.map((i) => [i.id, i])));
+      for (const x of items) if (x.id.startsWith('p:')) all.set(x.id, { id: x.id, action: 'clean', size: (scanRoot && findNode(scanRoot, x.id.slice(2))?.size) || GB, inUseBy: [] });
       const stale = items.filter((x) => !all.has(x.id)).map((x) => x.id);
       if (stale.length) throw new ApiError('STALE_ITEM', 'Itens desatualizados: ' + stale.join(', '), 409);
       for (const x of items) {

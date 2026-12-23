@@ -8,7 +8,7 @@ export class ApiError extends Error {
   }
 }
 
-const EVENTS = ['scan-progress', 'scan-done', 'cleanup-progress', 'cleanup-done', 'clean-progress', 'clean-done'];
+const EVENTS = ['scan-progress', 'scan-done', 'scan-boost', 'cleanup-progress', 'cleanup-done', 'clean-progress', 'clean-done'];
 
 export function createApi(token) {
   async function call(method, url, body) {
@@ -39,7 +39,7 @@ export function createApi(token) {
     cleanupStatus: () => call('GET', '/api/cleanup/status'),
     cancelScan: () => call('POST', '/api/scan/cancel', {}),
     tree: (path, limit = 200) => call('GET', '/api/tree?' + q({ path, limit })),
-    largeFiles: (min = 524288000) => call('GET', '/api/large-files?' + q({ min })),
+    largeFiles: (min = 104857600) => call('GET', '/api/large-files?' + q({ min })),
     cleanupRefresh: () => call('POST', '/api/cleanup/refresh', {}),
     cleanup: () => call('GET', '/api/cleanup'),
     open: (itemId, kind) => call('POST', '/api/open', { itemId, kind }),

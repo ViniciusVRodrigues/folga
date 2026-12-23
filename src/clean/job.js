@@ -7,7 +7,27 @@ import { binInfo as binInfoDefault, wouldBePermanent } from './bin.js';
 import { runCommand } from './commands.js';
 import { buildAdminScript, runElevated, adminTaskSize } from './admin.js';
 import { run } from './exec.js';
-import { measure } from '../catalog/util.js';
+import { pickReason } from './picks.js';
+import { createLimiter, diskIndex, measure } from '../catalog/util.js';
+
+const slot = createLimiter(32);
+/** Itens limpos ao mesmo tempo. */
+const ITEMS = 6;
+/** Tamanho de agora, lido no disco: o índice ainda não sabe do que acabou de sair. */
+const measureNow = (paths) => diskIndex.run(null, () => measure(paths));
+
+/** Junta num envio só o que chega à Lixeira no mesmo instante: cada envio abre um programa do Windows. */
+function joinTrash(send) {
+  let batch = null;
+  return (list) => {
+    if (!batch) {
+      const b = batch = { list: [], done: null };
+      b.done = new Promise((r) => { setTimeout(r, 25); }).then(() => { batch = null; return send(b.list); });
+    }
+    batch.list.push(...list);
+    return batch.done;
+  };
+}
 
 /** Dependências injetáveis nos testes. */
 export function makeDeps(over = {}) {
@@ -15,6 +35,7 @@ export function makeDeps(over = {}) {
   const d = {
     exec,
     trash: over.trash || ((list) => trashDefault(list)),
+    get trashTogether() { return together; },
     binInfo: over.binInfo || ((root) => binInfoDefault(root, exec)),
     runAdmin: over.runAdmin || ((script) => runElevated(script, { exec })),
     runCommand: over.runCommand || ((cmd) => runCommand(cmd, { exec })),
@@ -23,6 +44,7 @@ export function makeDeps(over = {}) {
       return { free: Number(s.bsize) * Number(s.bavail) };
     }),
   };
+  const together = joinTrash((list) => d.trash(list));
   return d;
 }
 
@@ -39,35 +61,34 @@ const exists = async (p) => { try { await fs.promises.lstat(p); return true; } c
 
 /** Lista de alvos que o item remove, já revalidados. Devolve { targets:[{p,size}], failures:[reason], ignored } */
 async function collectTargets(entry, env) {
-  const targets = [];
   const failures = [];
   let notFound = 0;
+  const check = async (p, opts, quiet) => {
+    const c = await slot(() => checkPath(p, { env, ...opts }));
+    if (c.ok) return true;
+    if (c.reason === 'not-found') { if (!quiet) notFound++; } else if (c.reason !== 'claude-temp') failures.push(c.reason);
+    return false;
+  };
+  const target = async (p) => ({ p, size: (await measure([p])).size });
   const contents = entry.method === 'trash-contents' || entry.method === 'admin-contents';
-  for (const base of entry.paths || []) {
+  const lists = await Promise.all((entry.paths || []).map(async (base) => {
     if (!contents) {
       // Sem raiz que contenha o caminho, falha: nunca promover o próprio alvo a raiz.
       const root = (entry.roots || entry.paths).find((r) => isInside(base, r));
-      if (!root) { failures.push('outside-root'); continue; }
-      const c = await checkPath(base, { allowedRoot: root, env });
-      if (!c.ok) { if (c.reason === 'not-found') notFound++; else if (c.reason !== 'claude-temp') failures.push(c.reason); continue; }
-      targets.push({ p: base, size: (await measure([base])).size });
-      continue;
+      if (!root) { failures.push('outside-root'); return []; }
+      if (entry.pick && pickReason(base, env)) { failures.push('protected'); return []; }
+      return await check(base, { allowedRoot: root }) ? [await target(base)] : [];
     }
-    const rc = await checkPath(base, { allowedRoot: base, env, contents: true });
-    if (!rc.ok) { if (rc.reason === 'not-found') notFound++; else failures.push(rc.reason); continue; }
+    if (!await check(base, { allowedRoot: base, contents: true })) return [];
     let names = [];
-    try { names = await fs.promises.readdir(base); } catch (e) { failures.push(reasonOf(e)); continue; }
-    for (const n of names) {
+    try { names = await fs.promises.readdir(base); } catch (e) { failures.push(reasonOf(e)); return []; }
+    const kids = await Promise.all(names.map(async (n) => {
       const child = path.join(base, n);
-      const c = await checkPath(child, { allowedRoot: base, env });
-      if (!c.ok) {
-        if (c.reason === 'not-found' || c.reason === 'claude-temp') continue;
-        failures.push(c.reason); continue;
-      }
-      targets.push({ p: child, size: (await measure([child])).size });
-    }
-  }
-  return { targets, failures, notFound };
+      return await check(child, { allowedRoot: base }, true) ? target(child) : null;
+    }));
+    return kids.filter(Boolean);
+  }));
+  return { targets: lists.flat(), failures, notFound };
 }
 
 /** Executa um item de limpeza normal. Devolve { status, freed, bin, perm, reason }. */
@@ -76,8 +97,10 @@ export async function cleanItem(entry, { mode, confirmPermanent }, deps, env, bi
     const before = (await measure(entry.paths || [])).size;
     const r = await deps.runCommand(entry.command);
     if (!r.ok) return { status: 'failed', freed: 0, bin: 0, perm: 0, reason: r.reason };
-    const after = (await measure(entry.paths || [])).size;
+    const after = (await measureNow(entry.paths || [])).size;
     const freed = Math.max(0, before - after);
+    // o programa disse que limpou, mas nada saiu
+    if (before > 0 && !freed) return { status: 'failed', freed: 0, bin: 0, perm: 0, reason: 'command-failed' };
     return { status: 'done', freed, bin: 0, perm: freed, reason: null };
   }
   const { targets, failures, notFound } = await collectTargets(entry, env);
@@ -85,16 +108,16 @@ export async function cleanItem(entry, { mode, confirmPermanent }, deps, env, bi
   const fails = [...failures];
   const ok = [];
   if (mode === 'delete') {
-    for (const t of targets) {
+    await Promise.all(targets.map(async (t) => {
       const r = await removeTree(t.p);
       if (r.failed.length) fails.push(r.failed[0].reason); else { res.freed += t.size; res.perm += t.size; }
-    }
+    }));
   } else {
     const toTrash = [];
     for (const t of targets) {
       const root = driveOf(t.p);
-      if (!binCache.has(root)) binCache.set(root, await deps.binInfo(root));
-      const perm = wouldBePermanent(binCache.get(root), t.size);
+      if (!binCache.has(root)) binCache.set(root, deps.binInfo(root));
+      const perm = wouldBePermanent(await binCache.get(root), t.size);
       if (perm && !confirmPermanent) { fails.push('would-be-permanent'); continue; }
       toTrash.push({ ...t, perm });
     }
@@ -106,7 +129,7 @@ export async function cleanItem(entry, { mode, confirmPermanent }, deps, env, bi
     };
     if (toTrash.length) {
       try {
-        await deps.trash(toTrash.map((t) => t.p));
+        await deps.trashTogether(toTrash.map((t) => t.p));
         await settle(toTrash);
       } catch {
         // isola quem falhou; nunca cai para exclusão definitiva
@@ -125,8 +148,12 @@ export async function cleanItem(entry, { mode, confirmPermanent }, deps, env, bi
   return { status: 'done', ...res, reason };
 }
 
-/** Executa o job inteiro: itens normais em sequência e, depois, os de admin numa só elevação. */
-export async function runJob(job, plan, { events, deps, env }) {
+/** Executa o job inteiro: itens normais, alguns por vez, e, depois, os de admin numa só elevação. */
+export async function runJob(job, plan, { events, deps, env, index, settle }) {
+  return diskIndex.run(index || null, () => runAll(job, plan, { events, deps, env, settle }));
+}
+
+async function runAll(job, plan, { events, deps, env, settle }) {
   const binCache = new Map();
   const emit = (itemId, status, reason) => events.broadcast('clean-progress', { jobId: job.jobId, itemId, status, ...(reason ? { reason } : {}) });
   const push = (itemId, r) => {
@@ -137,15 +164,18 @@ export async function runJob(job, plan, { events, deps, env }) {
     emit(itemId, r.status, r.reason);
   };
   const admin = [];
-  for (const it of plan) {
-    if (it.entry.needsAdmin) { admin.push(it); continue; }
-    emit(it.id, 'running');
-    try {
-      push(it.id, await cleanItem(it.entry, it, deps, env, binCache));
-    } catch {
-      push(it.id, { status: 'failed', freed: 0, reason: 'access-denied' });
-    }
-  }
+  const turn = createLimiter(ITEMS);
+  await Promise.all(plan.map((it) => {
+    if (it.entry.needsAdmin) { admin.push(it); return null; }
+    return turn(async () => {
+      emit(it.id, 'running');
+      try {
+        push(it.id, await cleanItem(it.entry, it, deps, env, binCache));
+      } catch {
+        push(it.id, { status: 'failed', freed: 0, reason: 'access-denied' });
+      }
+    });
+  }));
   if (admin.length) {
     for (const a of admin) emit(a.id, 'running');
     try {
@@ -153,7 +183,7 @@ export async function runJob(job, plan, { events, deps, env }) {
       // itens sem pasta lida pelo app (cmdlet) são medidos pelo próprio Windows
       const sizeOf = async (a) => (a.entry.method === 'admin-task'
         ? (await adminTaskSize(a.entry.adminTask, deps.exec)) ?? 0
-        : (await measure(a.entry.paths)).size);
+        : (await measureNow(a.entry.paths)).size);
       const before = new Map();
       for (const a of admin) before.set(a.id, await sizeOf(a));
       const r = await deps.runAdmin(script);
@@ -171,6 +201,7 @@ export async function runJob(job, plan, { events, deps, env }) {
   const first = plan[0]?.entry?.paths?.[0];
   const root = first ? driveOf(first) : (env?.SystemDrive || 'C:') + '\\';
   try { job.drive = { root, free: (await deps.statfs(root)).free }; } catch { job.drive = null; }
+  settle?.(); // antes do aviso: quem recarregar já vê a lista sem o que saiu
   job.status = 'done';
   events.broadcast('clean-done', { jobId: job.jobId });
 }

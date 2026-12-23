@@ -1,8 +1,8 @@
 // Modal de confirmação (foco preso, Esc fecha, foco volta à origem).
-import { h, icon } from '../lib/dom.js';
+import { h, icon, clear } from '../lib/dom.js';
 import { t } from '../i18n/index.js';
 import { formatBytes } from '../lib/format.js';
-import { buildModel, canConfirm, buildRequest, modeOf, isPermanent } from '../lib/selection.js';
+import { buildModel, canConfirm, buildRequest, isPermanent, PICKS } from '../lib/selection.js';
 import { riskBadge } from './parts.js';
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], select, textarea, summary, pre[tabindex], [tabindex]:not([tabindex="-1"])';
@@ -51,8 +51,8 @@ export function confirmDialog({ title, text, confirmLabel, origin, tone = 'dange
       title, origin,
       body: h('p', null, text),
       footer: [
-        h('button', { class: 'btn', type: 'button', 'data-initial': '', onclick: () => answer(false) }, t('action.cancel')),
-        h('button', { class: 'btn btn-' + tone, type: 'button', onclick: () => answer(true) }, confirmLabel),
+        h('button', { class: 'btn', type: 'button', 'data-initial': tone === 'danger' ? '' : null, onclick: () => answer(false) }, t('action.cancel')),
+        h('button', { class: 'btn btn-' + tone, type: 'button', 'data-initial': tone === 'danger' ? null : '', onclick: () => answer(true) }, confirmLabel),
       ],
     });
     // Esc e clique fora fecham sem responder: resolve como falso.
@@ -60,47 +60,60 @@ export function confirmDialog({ title, text, confirmLabel, origin, tone = 'dange
   });
 }
 
+/** Um destino para todos; o que não pode seguir o escolhido (só Lixeira, ou só de vez) aparece marcado. */
 export function openCleanModal(ctx, origin) {
-  const cats = (ctx.state.cleanup?.categories || []).filter((c) => c.items.length);
-  const model = buildModel(ctx.selection, cats);
+  const picked = ctx.selection.ids().map((id) => ctx.index.get(id)).filter((e) => e?.category.id === PICKS).map((e) => e.item);
+  const cats = [
+    ...(picked.length ? [{ id: PICKS, name: t('pick.group'), items: picked }] : []),
+    ...(ctx.state.cleanup?.categories || []).filter((c) => c.items.length),
+  ];
   const index = ctx.index;
+  ctx.selection.setAll(ctx.destination());
+  const read = () => buildModel(ctx.selection, cats, index);
+  let model = read();
 
   if (!model.count) {
     const e = openDialog({ title: t('modal.title'), origin, body: h('p', null, t('modal.empty')), footer: [h('button', { class: 'btn', type: 'button', 'data-initial': '', onclick: () => e.close() }, t('action.close'))] });
     return;
   }
 
-  const confirm = h('button', { class: 'btn btn-danger', type: 'button', disabled: !canConfirm(model, false), onclick: go }, icon('trash'), t('modal.confirm', { n: model.count, size: formatBytes(model.total) }));
+  const all = () => [...model.groups.flatMap((g) => g.lines), ...model.admin.items];
+  const canChoose = all().some((l) => l.canChoose);
   let ack = false;
-  const ackBox = model.needsAck
-    ? h('label', { class: 'ack' }, h('input', { type: 'checkbox', class: 'chk', onchange: (e) => { ack = e.target.checked; confirm.disabled = !canConfirm(model, ack); } }), h('span', null, t('modal.ack')))
-    : null;
+  const confirm = h('button', { class: 'btn btn-danger', type: 'button', onclick: go }, icon('trash'), t('modal.confirm', { n: model.count, size: formatBytes(model.total) }));
+  const list = h('div', { class: 'dlg-list' });
+  const ackSlot = h('div');
 
-  function dest(line) {
-    const perm = isPermanent(ctx.selection, line.item);
-    return h('span', { class: 'dest ' + (perm ? 'dest-perm' : 'dest-trash') }, icon(perm ? 'flame' : 'trash'), perm ? t('modal.permanent') : t('modal.toBin'));
-  }
+  const target = canChoose
+    ? h('fieldset', { class: 'mode' }, h('legend', { class: 'sr' }, t('modal.mode')),
+      ['trash', 'delete'].map((m) => h('label', { class: 'mode-opt' },
+        h('input', { type: 'radio', name: 'dest', value: m, checked: ctx.destination() === m, onchange: () => { ctx.setDestination(m); ctx.selection.setAll(m); paint(); } }),
+        h('span', null, t(m === 'trash' ? 'modal.optBin' : 'modal.optDelete')))))
+    : all().every((l) => !l.permanent) ? h('p', { class: 'dest dest-trash' }, icon('trash'), t('modal.toBin')) : null;
+
   function lineEl(line) {
     const it = line.item;
-    const destSlot = h('span', { class: 'dest-slot' }, dest(line));
-    const name = 'mode-' + it.id.replace(/[^\w-]/g, '_');
-    const chooser = line.canChoose
-      ? h('fieldset', { class: 'mode' }, h('legend', { class: 'sr' }, t('modal.modeFor', { name: it.name })),
-        ['trash', 'delete'].map((m) => h('label', { class: 'mode-opt' },
-          h('input', { type: 'radio', name, value: m, checked: modeOf(ctx.selection, it) === m, onchange: () => { ctx.selection.setMode(it.id, m); destSlot.replaceChildren(dest({ item: it })); } }),
-          h('span', null, t(m === 'trash' ? 'modal.optBin' : 'modal.optDelete')))))
-      : null;
+    const perm = isPermanent(ctx.selection, it);
+    // com tudo indo para o destino escolhido, só a exceção leva selo
+    const odd = perm !== (canChoose ? ctx.destination() === 'delete' : false);
     return h('li', { class: 'dlg-line' },
-      h('div', { class: 'dlg-line-main' }, h('span', { class: 'dlg-name' }, it.name), h('span', { class: 'num' }, formatBytes(it.size))),
-      h('div', { class: 'item-badges' }, riskBadge(it.risk), destSlot), chooser);
+      h('div', { class: 'dlg-line-main' }, h('span', { class: 'dlg-name', title: it.paths?.[0] }, it.name), h('span', { class: 'num' }, formatBytes(it.size))),
+      it.risk !== 'low' && !it.pick || odd ? h('div', { class: 'item-badges' }, it.risk !== 'low' && !it.pick ? riskBadge(it.risk) : null,
+        odd ? h('span', { class: 'dest ' + (perm ? 'dest-perm' : 'dest-trash') }, icon(perm ? 'flame' : 'trash'), perm ? t('modal.permanent') : t('modal.toBin')) : null) : null);
   }
 
-  const sections = model.groups.map((g) => h('section', { class: 'dlg-group', 'aria-label': g.category.name },
-    h('h3', null, h('span', null, g.category.name), h('span', { class: 'num muted' }, formatBytes(g.subtotal))),
-    h('ul', null, g.lines.map(lineEl))));
+  function paint() {
+    model = read();
+    clear(list).append(...model.groups.map((g) => h('section', { class: 'dlg-group', 'aria-label': g.category.name },
+      h('h3', null, h('span', null, g.category.name), h('span', { class: 'num muted' }, formatBytes(g.subtotal))),
+      h('ul', null, g.lines.map(lineEl)))));
+    if (model.admin.items.length) list.append(adminSection());
+    clear(ackSlot);
+    if (model.needsAck) ackSlot.append(h('label', { class: 'ack' }, h('input', { type: 'checkbox', class: 'chk', checked: ack, onchange: (e) => { ack = e.target.checked; confirm.disabled = !canConfirm(model, ack); } }), h('span', null, t('modal.ack'))));
+    confirm.disabled = !canConfirm(model, ack);
+  }
 
-  let adminSection = null;
-  if (model.admin.items.length) {
+  function adminSection() {
     const pre = h('pre', { class: 'script', tabindex: '0', 'aria-label': t('modal.scriptLabel') });
     const copyBtn = h('button', { class: 'btn', type: 'button', hidden: true, onclick: (e) => ctx.copyText(pre.textContent, e.currentTarget) }, icon('copy'), t('item.copy'));
     pre.hidden = true;
@@ -115,7 +128,7 @@ export function openCleanModal(ctx, origin) {
         } catch (err) { pre.textContent = err.message; pre.hidden = false; }
       },
     }, t('modal.viewScript'));
-    adminSection = h('section', { class: 'dlg-group dlg-admin', 'aria-label': t('modal.adminTitle') },
+    return h('section', { class: 'dlg-group dlg-admin', 'aria-label': t('modal.adminTitle') },
       h('h3', null, h('span', null, icon('shield'), t('modal.adminTitle')), h('span', { class: 'num muted' }, formatBytes(model.admin.subtotal))),
       h('ul', null, model.admin.items.map(lineEl)),
       h('div', { class: 'item-actions' }, showBtn, copyBtn), pre);
@@ -128,9 +141,13 @@ export function openCleanModal(ctx, origin) {
     await ctx.startClean(items);
   }
 
+  paint();
+  // tudo com volta: Enter confirma. Algo sai de vez: o foco começa em Cancelar.
+  const safe = !all().some((l) => l.permanent);
+  confirm.toggleAttribute('data-initial', safe);
   const d = openDialog({
     title: t('modal.title'), origin, wide: true,
-    body: [h('p', { class: 'muted' }, t('modal.intro', { n: model.count, size: formatBytes(model.total) })), sections, adminSection, ackBox],
-    footer: [h('button', { class: 'btn', type: 'button', 'data-initial': '', onclick: () => d.close() }, t('action.cancel')), confirm],
+    body: [target, list, ackSlot],
+    footer: [h('button', { class: 'btn', type: 'button', 'data-initial': safe ? null : '', onclick: () => d.close() }, t('action.cancel')), confirm],
   });
 }

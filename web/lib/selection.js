@@ -25,19 +25,23 @@ export function safePreselect(categories) {
   return ids;
 }
 
+/** Grupo dos arquivos e pastas escolhidos no mapa e em "Arquivos grandes". */
+export const PICKS = 'picks';
+
 export function canChooseMode(item) {
-  return item.regenerable === true && item.action === 'clean';
+  return item.regenerable === true && item.action === 'clean' && item.permanent !== true;
 }
 
 export function createSelection() {
   const modes = new Map(); // id -> 'trash' | 'delete'
   return {
     has: (id) => modes.has(id),
-    add(id) { if (!modes.has(id)) modes.set(id, 'trash'); },
+    add(id, mode = 'trash') { if (!modes.has(id)) modes.set(id, mode); },
     remove(id) { modes.delete(id); },
     toggle(id) { if (modes.has(id)) modes.delete(id); else modes.set(id, 'trash'); return modes.has(id); },
     clear() { modes.clear(); },
     replace(ids) { modes.clear(); for (const id of ids) modes.set(id, 'trash'); },
+    setAll(mode) { for (const id of modes.keys()) modes.set(id, mode === 'delete' ? 'delete' : 'trash'); },
     setMode(id, mode) { if (modes.has(id)) modes.set(id, mode === 'delete' ? 'delete' : 'trash'); },
     rawMode: (id) => modes.get(id),
     ids: () => [...modes.keys()],
@@ -60,9 +64,24 @@ export function isPermanent(selection, item) {
   return item.permanent === true || modeOf(selection, item) === 'delete';
 }
 
+/** IDs marcados, sem o que já está dentro de uma pasta também marcada: não conta nem apaga duas vezes. */
+export function effectiveIds(selection, index) {
+  const ids = selection.ids();
+  const low = (p) => p.toLowerCase().replace(/\\+$/, '') + '\\';
+  const picked = new Set(ids.map((id) => index.get(id)).filter((e) => e?.category.id === PICKS).map((e) => low(e.item.paths[0])));
+  if (!picked.size) return ids;
+  return ids.filter((id) => {
+    const e = index.get(id);
+    if (e?.category.id !== PICKS) return true;
+    const parts = low(e.item.paths[0]).split('\\').slice(0, -1);
+    for (let i = 1; i < parts.length; i++) if (picked.has(parts.slice(0, i).join('\\') + '\\')) return false;
+    return true;
+  });
+}
+
 export function selectionTotals(selection, index) {
   let count = 0, size = 0;
-  for (const id of selection.ids()) {
+  for (const id of effectiveIds(selection, index)) {
     const e = index.get(id);
     if (!e) continue;
     count++; size += e.item.size || 0;
@@ -71,16 +90,18 @@ export function selectionTotals(selection, index) {
 }
 
 /** Modelo do modal: grupos por categoria (sem admin), seção admin e flags. */
-export function buildModel(selection, categories) {
+export function buildModel(selection, categories, index = indexItems(categories)) {
+  const ids = new Set(effectiveIds(selection, index));
   const groups = [];
   const admin = { items: [], subtotal: 0 };
   let count = 0, total = 0, needsAck = false;
   for (const c of categories || []) {
     const lines = [];
     for (const item of c.items || []) {
-      if (!selection.has(item.id) || !isSelectable(item)) continue;
+      if (!ids.has(item.id) || !isSelectable(item)) continue;
       count++; total += item.size || 0;
-      if (item.risk === 'medium' || isPermanent(selection, item)) needsAck = true;
+      // o que se refaz sozinho ou vai para a Lixeira tem volta
+      if (item.risk !== 'low' && isPermanent(selection, item)) needsAck = true;
       const line = {
         item,
         mode: modeOf(selection, item),
@@ -105,7 +126,7 @@ export function canConfirm(model, ack) {
 
 export function buildRequest(selection, index) {
   const items = [];
-  for (const id of selection.ids()) {
+  for (const id of effectiveIds(selection, index)) {
     const e = index.get(id);
     if (!e || !isSelectable(e.item)) continue;
     const x = { id, mode: modeOf(selection, e.item) };

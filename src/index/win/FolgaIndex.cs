@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -332,6 +333,59 @@ public class FolgaIndex
         Totals();
     }
 
+    /// Monta o índice com o que o leitor elevado (FolgaMft.cs) manda pelo pipe.
+    void Receive(BinaryReader r)
+    {
+        for (byte k; (k = r.ReadByte()) != 3; )
+        {
+            if (k != 2 || stop) throw new IOException("leitor");
+            cFiles = r.ReadInt64(); cDirs = r.ReadInt64(); cBytes = r.ReadInt64();
+        }
+        int m = r.ReadInt32();
+        var no = new int[m]; var up = new int[m]; var id = new long[m]; var mt = new long[m]; var fs = new int[m]; var sz = new long[m]; var al = new long[m]; var nw = new long[m]; var nm = new string[m];
+        var at = new Dictionary<int, int>(m);
+        for (int i = 0; i < m; i++)
+        {
+            no[i] = r.ReadInt32(); up[i] = r.ReadInt32(); id[i] = r.ReadInt64(); mt[i] = r.ReadInt64(); fs[i] = r.ReadInt32(); sz[i] = r.ReadInt64(); al[i] = r.ReadInt64(); nw[i] = r.ReadInt64();
+            nm[i] = Same(ReadText(r)); at[no[i]] = i;
+        }
+        var first = new int[m]; var next = new int[m]; int top = -1;
+        for (int i = 0; i < m; i++) first[i] = -1;
+        for (int i = 0; i < m; i++)
+        {
+            int p;
+            if (up[i] < 0) top = i; else if (at.TryGetValue(up[i], out p) && p != i) { next[i] = first[p]; first[p] = i; }
+        }
+        if (top < 0) throw new IOException("sem raiz");
+        n = 0; Reserve(Math.Max(1024, m + m / 32));
+        var place = new Dictionary<int, int>(m); // número na tabela do NTFS -> posição aqui
+        var todo = new Stack<KeyValuePair<int, int>>(); todo.Push(new KeyValuePair<int, int>(top, -1));
+        while (todo.Count > 0)
+        {
+            var j = todo.Pop(); int i = j.Key;
+            int d = Add(j.Value, j.Value < 0 ? "" : nm[i], id[i], mt[i]);
+            files[d] = fs[i]; size[d] = sz[i]; alloc[d] = al[i]; newest[d] = nw[i]; place[no[i]] = d;
+            for (int c = first[i]; c >= 0; c = next[c]) todo.Push(new KeyValuePair<int, int>(c, d));
+        }
+        for (int c = r.ReadInt32(); c > 0; c--)
+        {
+            int dir = r.ReadInt32(), d; var f = new FileRec { Name = ReadText(r), Size = r.ReadInt64(), Alloc = r.ReadInt64(), Mtime = r.ReadInt64() };
+            if (place.TryGetValue(dir, out d)) { f.Dir = d; special.Add(f); }
+        }
+        for (int c = r.ReadInt32(); c > 0; c--)
+        {
+            long fid = r.ReadInt64(), s = r.ReadInt64(), a = r.ReadInt64(); var l = new List<Link>();
+            for (int k = r.ReadInt32(); k > 0; k--) { int d; if (place.TryGetValue(r.ReadInt32(), out d)) l.Add(new Link { Dir = d, Size = s, Alloc = a }); }
+            if (l.Count > 1) links[fid] = l;
+        }
+        if (r.ReadByte() != 9) throw new IOException("leitor");
+        names = new Dictionary<string, string>();
+        builtAt = DateTime.UtcNow.ToFileTimeUtc();
+        Totals();
+    }
+
+    static string ReadText(BinaryReader r) { return Encoding.Unicode.GetString(r.ReadBytes(r.ReadUInt16() * 2)); }
+
     void RootFrn()
     {
         IntPtr buf = Marshal.AllocHGlobal(64);
@@ -370,8 +424,8 @@ public class FolgaIndex
         foreach (var r in news)
         {
             if (r.Gone) continue;
+            if (r.NoAccess) continue; // leitura pela metade não prova nada: fica o que já se sabia (talvez lido como administrador)
             relisted.Add(r.Dir);
-            if (r.NoAccess) continue; // leitura pela metade não prova que algo saiu
             var still = new HashSet<long>();
             foreach (var k in r.Kids) still.Add(k.Frn);
             for (int c = firstChild[r.Dir]; c >= 0; c = nextSibling[c]) if (!still.Contains(frn[c])) dead.Add(c);
@@ -390,7 +444,7 @@ public class FolgaIndex
         var fresh = new List<Job>();
         foreach (var r in news)
         {
-            if (r.Gone || Bit(flag[r.Dir], 2)) continue;
+            if (r.Gone || r.NoAccess || Bit(flag[r.Dir], 2)) continue;
             Store(r);
             if (r.All != null) Relink(r.All);
             foreach (var k in r.Kids)
@@ -784,6 +838,8 @@ public class FolgaIndex
                 try { fresh.Build(); ok = !fresh.stop; } catch { }
                 lock (gate)
                 {
+                    FolgaIndex now;
+                    if (!building.TryGetValue(root, out now) || now != fresh) return; // a leitura como administrador passou à frente
                     building.Remove(root);
                     if (ok) open[root] = fresh;
                     if (ok) try { Directory.CreateDirectory(dir); fresh.Save(); } catch { }
@@ -794,6 +850,75 @@ public class FolgaIndex
             t.Start();
             return "building";
         }
+    }
+
+    static readonly Dictionary<string, FolgaIndex> elevated = new Dictionary<string, FolgaIndex>();
+
+    /// Espera o leitor elevado num pipe de nome sorteado e devolve esse nome. A leitura comum que estiver andando
+    /// só para quando o leitor elevado chega: recusar a permissão não faz perder nada.
+    public static string Elevated(string root, string dir, int threads)
+    {
+        root = Norm(root);
+        if (root.Length != 3) throw new ArgumentException("so a unidade inteira");
+        string file = Path.Combine(dir, "indice-" + root.Substring(0, 1).ToLowerInvariant() + ".bin");
+        var bytes = new byte[16];
+        using (var g = System.Security.Cryptography.RandomNumberGenerator.Create()) g.GetBytes(bytes);
+        string name = "folga-" + BitConverter.ToString(bytes).Replace("-", "");
+        var fresh = new FolgaIndex(root, file, threads);
+        long id, first, next;
+        // A tabela no disco atrasa alguns segundos em relação ao que o Windows já fez: volta um trecho no diário
+        // (32 MB) e relê o que mudou nele.
+        if (fresh.QueryJournal(out id, out first, out next)) { fresh.journalId = id; fresh.nextUsn = Math.Max(first, next - (32L << 20)); }
+        var pipe = new NamedPipeServerStream(name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 1 << 20, 0);
+        lock (gate) elevated[root] = fresh;
+        var t = new Thread(delegate()
+        {
+            bool ok = false, mine = false;
+            try
+            {
+                using (pipe)
+                {
+                    var c = pipe.BeginWaitForConnection(null, null);
+                    while (!c.AsyncWaitHandle.WaitOne(100)) if (fresh.stop) return;
+                    pipe.EndWaitForConnection(c);
+                    var r = new BinaryReader(new BufferedStream(pipe, 1 << 20), Encoding.Unicode);
+                    if (r.ReadByte() != 1) return;
+                    lock (gate)
+                    {
+                        FolgaIndex slow;
+                        if (building.TryGetValue(root, out slow)) slow.stop = true;
+                        building[root] = fresh; mine = true;
+                    }
+                    fresh.Receive(r);
+                    if (fresh.journalId != 0) fresh.Update();
+                    ok = !fresh.stop;
+                }
+            }
+            catch { }
+            finally
+            {
+                lock (gate)
+                {
+                    FolgaIndex e;
+                    if (elevated.TryGetValue(root, out e) && e == fresh) elevated.Remove(root);
+                    if (mine) building.Remove(root);
+                    if (ok) open[root] = fresh;
+                    if (ok) try { Directory.CreateDirectory(dir); fresh.Save(); } catch { }
+                }
+                GC.Collect();
+            }
+        });
+        t.IsBackground = true;
+        t.Start();
+        return name;
+    }
+
+    /// Permissão recusada ou leitor que não abriu: para de esperar.
+    public static string DropElevated(string root)
+    {
+        FolgaIndex ix;
+        lock (gate) if (elevated.TryGetValue(Norm(root), out ix)) ix.stop = true;
+        return "";
     }
 
     /// "building arquivos pastas bytes semAcesso atual anteriorEmDiaAte" | "ready arquivos pastas bytes semAcesso emDiaAte" | "none"

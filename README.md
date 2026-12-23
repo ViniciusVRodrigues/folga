@@ -4,6 +4,8 @@ Dê folga ao seu disco. O **folga** é um app local para Windows que mostra o qu
 
 - **Roda só no seu PC.** O servidor escuta apenas em `127.0.0.1`, protegido por um token aleatório. Sem telemetria: a única chamada de rede é a que busca atualizações no GitHub.
 - **Nada apaga sozinho, salvo o modo automático que você liga.** Na tela, você marca o que quer limpar e confirma. Por padrão, tudo vai para a Lixeira. Apagar de vez só existe para itens que se refazem sozinhos, e também pede confirmação.
+- **Apague direto do mapa.** Marque arquivos e pastas em "O que pesa" ou em "Arquivos grandes" (Shift+clique, Ctrl+A, Delete, botão direito). Eles vão para a Lixeira.
+- **Leitura rápida opcional.** "Ler em segundos" pede permissão ao Windows para um leitor, que só lê, percorrer a tabela de arquivos do disco.
 - **Explica cada item:** o que é, quanto ocupa, o risco e o que acontece depois de limpar.
 - **Caches de navegadores e apps, e do Windows.** Chrome, Edge, Brave, Vivaldi, Chromium, Opera e Firefox (só cache, nunca cookies, senhas ou histórico), apps com Chromium embutido (Cursor, GitHub Desktop e outros), cache da Otimização de Entrega e downloads do Windows Update (o app para e religa o Windows Update, como a Microsoft documenta).
 - **Pastas do sistema são protegidas.** O app nunca roda como administrador. Itens que exigem administrador passam pelo UAC do Windows com um script fixo que você vê antes.

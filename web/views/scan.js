@@ -2,6 +2,7 @@ import { h, icon, clear } from '../lib/dom.js';
 import { t } from '../i18n/index.js';
 import { formatBytes, formatDate, middleEllipsis } from '../lib/format.js';
 import { driveCard } from './summary.js';
+import { checkbox, fileMenu } from './parts.js';
 
 export function renderScan(ctx) {
   const root = h('section', { class: 'view', 'aria-labelledby': 'view-title' });
@@ -39,7 +40,7 @@ export function renderLarge(ctx) {
     root.append(h('div', { class: 'card empty' }, h('p', null, t('large.needScan')), h('a', { class: 'btn btn-primary', href: '#/scan' }, icon('search'), t('nav.scan'))));
     return root;
   }
-  const mins = [[500 * 1024 ** 2, '500 MB'], [1024 ** 3, '1 GB'], [5 * 1024 ** 3, '5 GB']];
+  const mins = [[100 * 1024 ** 2, '100 MB'], [250 * 1024 ** 2, '250 MB'], [500 * 1024 ** 2, '500 MB'], [1024 ** 3, '1 GB'], [5 * 1024 ** 3, '5 GB']];
   const out = h('div', { 'aria-live': 'off' });
   const sel = h('select', { id: 'large-min', class: 'input', onchange: () => load() }, mins.map(([v, l]) => h('option', { value: v }, l)));
   root.append(h('div', { class: 'toolbar' }, h('label', { for: 'large-min' }, t('large.min')), sel), out);
@@ -51,18 +52,22 @@ export function renderLarge(ctx) {
       if (!mounted) return;
       clear(out);
       if (!files.length) { out.append(h('p', { class: 'muted' }, t('large.none'))); return; }
-      out.append(h('p', { class: 'muted' }, t('large.hint')), h('div', { class: 'table-wrap' }, h('table', { class: 'tbl' },
+      out.append(h('div', { class: 'table-wrap' }, h('table', { class: 'tbl' },
         h('caption', { class: 'sr' }, t('large.title')),
-        h('thead', null, h('tr', null, h('th', { scope: 'col' }, t('large.file')), h('th', { scope: 'col', class: 'r' }, t('games.size')), h('th', { scope: 'col' }, t('large.modified')), h('th', { scope: 'col' }, t('games.actions')))),
-        h('tbody', null, files.map((f) => h('tr', null,
-          h('th', { scope: 'row' }, h('code', { class: 'path', title: f.path }, middleEllipsis(f.path, 52))),
+        h('thead', null, h('tr', null, h('th', { scope: 'col', class: 'col-chk' }, h('span', { class: 'sr' }, t('large.pick'))), h('th', { scope: 'col' }, t('large.file')), h('th', { scope: 'col', class: 'r' }, t('games.size')), h('th', { scope: 'col' }, t('large.modified')))),
+        h('tbody', null, files.map((f) => ({ f, item: ctx.pick({ ...f, name: f.path.split('\\').pop() }) })).map(({ f, item }) => h('tr', {
+          class: 'tr-pick', oncontextmenu: (e) => fileMenu(ctx, e, item, e.currentTarget.querySelector('input')),
+          onclick: (e) => { if (!e.target.closest('.chk-wrap')) e.currentTarget.querySelector('input.chk')?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: e.shiftKey })); },
+        },
+          h('td', { class: 'col-chk' }, item.action === 'locked' ? h('span', { class: 'chk-wrap chk-off', title: t('pick.locked') }, icon('lock'), h('span', { class: 'sr' }, t('pick.locked'))) : checkbox(ctx, item)),
+          h('th', { scope: 'row' }, h('span', { class: 'file-name' }, item.name), h('code', { class: 'path', title: f.path }, middleEllipsis(f.path.slice(0, -item.name.length - 1), 70))),
           h('td', { class: 'num r' }, formatBytes(f.size)),
-          h('td', null, formatDate(f.mtime)),
-          h('td', null, h('button', { class: 'btn', type: 'button', onclick: (e) => ctx.copyText(f.path, e.currentTarget, 'item.copyPath') }, icon('copy'), t('item.copyPath')))))))));
+          h('td', null, formatDate(f.mtime))))))));
     } catch (e) {
       if (mounted) clear(out).append(h('p', { class: 'error', role: 'alert' }, e.message));
     }
   }
+  ctx.view.reload = load;
   load();
   return root;
 }

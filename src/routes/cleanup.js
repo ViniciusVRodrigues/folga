@@ -44,6 +44,15 @@ export function register(router, ctx) {
 
   if (ctx.index) ctx.warm.push(startRefresh);
 
+  /** Depois de uma limpeza: tira já o que saiu e mede de novo por trás. */
+  ctx.afterClean = (ids) => {
+    if (!cl.result) return;
+    const gone = new Set(ids);
+    for (const id of gone) cl.items.delete(id);
+    cl.result = { ...cl.result, items: cl.result.items.filter((i) => !gone.has(i.id)) };
+    Promise.resolve(cl.running).then(startRefresh);
+  };
+
   router.post('/api/cleanup/refresh', async () => {
     startRefresh();
     return reply(202, {});

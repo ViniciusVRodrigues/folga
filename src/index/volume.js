@@ -1,6 +1,7 @@
 // Índice do disco: as perguntas que as telas fazem, respondidas pelo ajudante sem reler o disco.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readElevated } from './elevated.js';
 
 const SOURCE = fileURLToPath(new URL('./win/FolgaIndex.cs', import.meta.url));
 const THREADS = 16;
@@ -9,7 +10,7 @@ const delay = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const keyOf = (p) => { const k = path.win32.resolve(p).toLowerCase(); return k.endsWith('\\') ? k : k + '\\'; };
 
 /** `system`: a raiz que o programa mantém em dia (a unidade do Windows). */
-export function createIndex(host, { system = (process.env.SystemDrive || 'C:') + '\\' } = {}) {
+export function createIndex(host, { system = (process.env.SystemDrive || 'C:') + '\\', elevate = readElevated } = {}) {
   const ready = new Map(); // raízes com índice aberto: chave -> como foi pedida
   const rootOf = (p) => { const k = keyOf(p); return [...ready].find(([r]) => k.startsWith(r))?.[1] || null; };
   let epoch = host.epoch;
@@ -59,6 +60,28 @@ export function createIndex(host, { system = (process.env.SystemDrive || 'C:') +
       }
       await delay(200);
     }
+  }
+
+  /**
+   * Lê a unidade inteira pela tabela do NTFS, com o leitor elevado (o Windows pede permissão).
+   * Devolve { state: 'ready' | 'declined' | 'failed' }; o que já estava aberto ou sendo lido continua valendo.
+   */
+  async function refreshElevated(root, { onProgress, signal } = {}) {
+    if (host.epoch !== epoch) { epoch = host.epoch; ready.clear(); }
+    const pipe = (await call('elevated', [root, host.dir, THREADS]))[0];
+    let end = null;
+    const reader = elevate(root.slice(0, 2), pipe, { signal }).then((r) => { end = r; }, () => { end = { ok: false }; });
+    while (!end) {
+      const s = await status(root);
+      if (s.state === 'building') onProgress?.(s);
+      await Promise.race([reader, delay(150)]);
+    }
+    if (!end.ok) {
+      await call('drop', [root]);
+      return { state: end.declined ? 'declined' : 'failed' };
+    }
+    ready.set(keyOf(root), root); // já pôs em dia o que mudou durante a leitura
+    return { state: 'ready' };
   }
 
   /** Pasta no formato do mapa, ou null se não está no índice. */
@@ -123,5 +146,5 @@ export function createIndex(host, { system = (process.env.SystemDrive || 'C:') +
     return (await query('touched', depth, names.join('|'), ...projects)).map((l) => (l === '-' ? null : +l.split('\t')[1]));
   }
 
-  return { refresh, status, tree, large, size, dev, touched, has, rootOf, system };
+  return { refresh, refreshElevated, status, tree, large, size, dev, touched, has, rootOf, system };
 }

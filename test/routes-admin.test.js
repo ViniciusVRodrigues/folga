@@ -80,3 +80,35 @@ test('UAC recusado mantém a varredura anterior', { skip: process.platform !== '
   assert.equal(ok.declined, undefined);
   assert.equal((await api('/api/scan/status')).json.admin, true);
 });
+
+test('unidade inteira: a leitura rápida assume a que já andava; recusada, a comum segue', { skip: process.platform !== 'win32' }, async (t) => {
+  const root = path.parse(process.cwd()).root;
+  let finish;
+  let answer = 'declined';
+  const ready = new Promise((r) => { finish = r; });
+  let has = false;
+  const node = { path: root, name: root, size: 7, alloc: 7, files: 1, dirs: 0, children: [], topFiles: [], otherFiles: { count: 0, size: 0 } };
+  const index = {
+    system: root, has: () => has, rootOf: () => (has ? root : null), status: async () => null,
+    refresh: async (r, { wait } = {}) => { if (wait === false) return { state: 'building' }; await ready; return { state: 'ready' }; },
+    refreshElevated: async () => { if (answer === 'ready') { has = true; finish(); } return { state: answer }; },
+    tree: async () => node, size: async () => ({ unreadable: 0 }), run: undefined, close: async () => {},
+  };
+  const s = await startServer({ port: 0, index, scanTree: () => assert.fail('não varre pasta a pasta') });
+  t.after(() => s.close());
+  const events = [];
+  const orig = s.events.broadcast.bind(s.events);
+  s.events.broadcast = (e, d) => { events.push([e, d]); orig(e, d); };
+  const call = (p, o = {}) => request(s.port, { ...o, path: p, headers: { 'X-Token': s.token, 'Content-Type': 'application/json' } });
+  const scan = (admin) => call('/api/scan', { method: 'POST', body: { path: root, admin } });
+
+  await scan(false);
+  const first = await scan(true);
+  assert.deepEqual([first.status, first.json.boost], [202, true]);
+  await waitFor(() => events.some(([e, d]) => e === 'scan-boost' && d.declined));
+  assert.equal((await call('/api/scan/status')).json.state, 'running', 'a comum continua');
+  answer = 'ready';
+  await scan(true);
+  await waitFor(async () => (await call('/api/scan/status')).json.state === 'done');
+  assert.equal((await call('/api/tree?path=' + encodeURIComponent(root))).json.size, 7);
+});
