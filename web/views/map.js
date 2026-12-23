@@ -5,6 +5,7 @@ import { formatBytes, formatInt, formatPercent, middleEllipsis } from '../lib/fo
 import { squarify, groupSmall } from '../lib/treemap.js';
 
 const LIMIT = 200;
+const whenFmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 export function crumbs(rootPath, path) {
   const base = rootPath.replace(/\\+$/, '');
@@ -106,6 +107,7 @@ function done(ctx, root) {
         h('button', { class: 'btn', type: 'button', onclick: () => ctx.startScan(scan.rootPath) }, icon('refresh'), t('map.rescan'))),
       h('div', { class: 'map-meta' },
         h('span', { class: 'num strong' }, t('map.folderTotal', { size: formatBytes(d.size) })),
+        scan.stale ? h('span', { class: 'muted', role: 'status' }, t('map.stale', { when: whenFmt.format(new Date(scan.stale)) })) : null,
         d.partial || scan.partial ? h('span', { class: 'badge risk-medium' }, icon('alert-triangle'), t('map.partial')) : null,
         d.noAccess ? h('span', { class: 'badge risk-high' }, icon('lock'), t('map.noAccess')) : null,
         scan.unreadable ? h('span', { class: 'muted small' }, t('map.unreadable', { n: scan.unreadable })) : null,
@@ -143,7 +145,7 @@ function done(ctx, root) {
         h('span', { class: 'bar', 'aria-hidden': 'true', vars: { '--pct': Math.max(1, (c.size / total) * 100) + '%' } }, h('span', { class: 'bar-fill' })));
       rowEls.push(row); list.append(row);
     });
-    if (d.more) list.append(h('li', { class: 'row-more muted' }, t('map.more', { n: d.more.count, size: formatBytes(d.more.size) })));
+    if (d.more?.count) list.append(h('li', { class: 'row-more muted' }, t('map.more', { n: d.more.count, size: formatBytes(d.more.size) })));
     if (!entries.length) list.append(h('li', { class: 'row-more muted' }, t('map.empty')));
     const listPane = h('div', { class: 'list-pane' }, list);
     const svgHost = h('div', { class: 'map-pane' });
@@ -184,7 +186,7 @@ function done(ctx, root) {
       lastW = W;
       const H = Math.max(240, Math.round(W * (W < 500 ? 0.9 : 0.66)));
       const items = entries.map((c) => ({ value: c.size, c }));
-      if (d.more) items.push({ value: d.more.size, more: d.more });
+      if (d.more?.size) items.push({ value: d.more.size, more: d.more });
       const grouped = groupSmall(items, 0.004);
       const tiles = squarify(grouped.items, { x: 0, y: 0, w: W, h: H });
       const rest = grouped.rest;

@@ -258,7 +258,7 @@ ctx.syncScan = async () => {
     if (st.state === 'idle' || ctx.state.scan.status !== 'idle') return;
     ctx.state.scan = {
       status: st.state, path: st.root, rootPath: st.root, progress: st.progress, partial: !!st.partial,
-      unreadable: st.progress?.unreadable || 0, error: null, admin: !!st.admin,
+      unreadable: st.progress?.unreadable || 0, error: null, admin: !!st.admin, stale: st.stale || null,
     };
     if (ctx.state.route === 'map') ctx.render();
   } catch { /* sem estado de varredura */ }
@@ -336,6 +336,8 @@ ctx.drop = (meta) => { for (const id of meta.keys()) selection.remove(id); ctx.u
 // ---------- eventos do servidor ----------
 function onEvent(name, d) {
   const s = ctx.state.scan;
+  // o servidor leu o disco sozinho ao abrir: pega o estado inteiro de lá
+  if (name === 'scan-done' && s.status === 'idle') { ctx.syncScan(); return; }
   if (name === 'scan-progress') s.progress = d;
   if (name === 'scan-done' && (d.declined || (d.failed && s.admin))) {
     // UAC recusado ou leitura elevada que falhou: volta ao que havia antes
@@ -345,7 +347,7 @@ function onEvent(name, d) {
     toast(t(d.declined ? 'scan.adminDeclined' : 'scan.adminFailed')); // o toast já é role=status
     if (ctx.state.route === 'map') ctx.render();
   } else if (name === 'scan-done') {
-    s.admin = !!d.admin; s.prev = null; s.status = 'done'; s.partial = !!d.partial; s.unreadable = d.unreadable || 0; s.progress = d;
+    s.admin = !!d.admin; s.prev = null; s.status = 'done'; s.partial = !!d.partial; s.unreadable = d.unreadable || 0; s.progress = d; s.stale = d.stale || null;
     ctx.announce(t(d.partial ? 'scan.donePartial' : 'scan.done'));
     if (ctx.state.route === 'map') ctx.render();
   }

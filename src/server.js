@@ -53,12 +53,13 @@ async function serveStatic(req, res, url, webRoot) {
   }
 }
 
-export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFAULT_WEB_ROOT, token, largeFileMin, catalog, clean, scanTree, memory, startup } = {}) {
+export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFAULT_WEB_ROOT, token, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf, closeFast } = {}) {
   token = token || crypto.randomBytes(32).toString('hex');
   const events = createEvents();
   const state = { scan: null, seq: 0 };
   const router = createRouter();
-  const ctx = { events, state, largeFileMin, catalog, clean, scanTree, memory, startup };
+  const ctx = { events, state, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf };
+  ctx.warm = [];
   for (const register of registrars) register(router, ctx);
   router.get('/api/events', ({ req, res }) => { events.add(req, res); });
 
@@ -99,13 +100,16 @@ export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFA
     token,
     events,
     state,
+    /** Deixa prontas, por trás, as telas que a pessoa vai abrir. */
+    warm: () => Promise.all(ctx.warm.map((f) => f().catch(() => {}))).then(() => {}),
     close() {
       state.scan?.controller.abort();
       events.closeAll();
-      return new Promise((resolve) => {
+      const closed = new Promise((resolve) => {
         server.close(() => resolve());
         server.closeAllConnections?.();
       });
+      return Promise.all([closed, closeFast?.()]).then(() => {});
     },
   };
 }

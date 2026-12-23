@@ -20,7 +20,7 @@ export function renderStartup(ctx, param) {
   const st = ctx.state.startup ||= { data: null, loading: false, error: false, busy: null, filter: null, shown: null, open: new Set() };
   const filter = param === 'off' ? 'off' : 'on';
   if (st.filter !== filter) Object.assign(st, { filter, shown: null, open: new Set() });
-  const reloadBtn = h('button', { class: 'btn', type: 'button', onclick: () => load() });
+  const reloadBtn = h('button', { class: 'btn', type: 'button', onclick: () => load({ fresh: true }) });
   const body = h('div');
   const root = h('section', { class: 'view', 'aria-labelledby': 'view-title' },
     h('div', { class: 'mem-head' }, h('h1', { id: 'view-title', tabindex: '-1' }, t('startup.title')), reloadBtn),
@@ -28,12 +28,12 @@ export function renderStartup(ctx, param) {
   const current = () => ctx.state.route === 'startup';
   const focusTitle = () => document.getElementById('view-title')?.focus({ preventScroll: true });
 
-  async function load({ focus = false } = {}) {
+  async function load({ focus = false, fresh = false } = {}) {
     if (st.loading || st.busy) return;
     st.loading = true;
     paint();
     let data = null;
-    try { data = await ctx.api.startup(); } catch { /* mostra o erro abaixo */ }
+    try { data = await ctx.api.startup(fresh); } catch { /* mostra o erro abaixo */ }
     st.loading = false;
     st.error = !data;
     if (data) Object.assign(st, { data, shown: null });
@@ -69,7 +69,7 @@ export function renderStartup(ctx, param) {
       ctx.toast(stale ? t('startup.stale') : t('startup.failed', { name: item.name }));
     }
     st.busy = null;
-    if (stale) { load({ focus: true }); return; }
+    if (stale) { load({ focus: true, fresh: true }); return; }
     if (!root.isConnected) { if (current()) ctx.render(); return; }
     // Só os textos mudam: a lista não pula e o foco fica no botão.
     sync();

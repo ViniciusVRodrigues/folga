@@ -10,7 +10,16 @@ import { RUNTIMES } from './servers.js';
 const SOURCE = fileURLToPath(new URL('./win/FolgaMem.cs', import.meta.url));
 const psQuote = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 
-async function helper(args, timeout = 60000) {
+async function helper(args, host, timeout = 60000) {
+  if (host) {
+    // no ajudante residente a leitura custa milissegundos; se ele falhar, segue pelo caminho direto
+    let rows = null;
+    try {
+      await host.load('FolgaMem', SOURCE);
+      rows = (await host.call('mem', args, { timeout })).filter(Boolean).map((l) => l.split('\t'));
+    } catch { /* cada encerramento confere o início do processo: repetir é seguro */ }
+    if (rows?.at(-1)?.[0] === 'E') return rows;
+  }
   const src = await fs.promises.readFile(SOURCE);
   const sha = crypto.createHash('sha256').update(src).digest('hex');
   const script = [
@@ -50,13 +59,13 @@ export function parseSnapshot(rows) {
   return s;
 }
 
-export const readSnapshot = async () => parseSnapshot(await helper(['read', RUNTIMES.join(',')]));
+export const readSnapshot = async (host) => parseSnapshot(await helper(['read', RUNTIMES.join(',')], host));
 
 /**
  * Encerra cada { pid, start }. O leitor confere o início no mesmo handle que encerra, então um PID
  * reaproveitado nunca é atingido. Devolve Map pid -> done | gone | changed | denied | failed.
  */
-export async function stopProcesses(list) {
-  const rows = await helper(['stop', ...list.map((p) => `${Number(p.pid)}:${BigInt(p.start)}`)]);
+export async function stopProcesses(list, host) {
+  const rows = await helper(['stop', ...list.map((p) => `${Number(p.pid)}:${BigInt(p.start)}`)], host);
   return new Map(rows.filter((f) => f[0] === 'S').map((f) => [Number(f[1]), f[2]]));
 }

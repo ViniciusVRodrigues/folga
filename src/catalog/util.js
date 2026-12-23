@@ -8,6 +8,8 @@ const CLUSTER = 4096n;
 
 /** Sinal do detector em andamento: `measure` o combina com o próprio orçamento. */
 export const detectorSignal = new AsyncLocalStorage();
+/** Índice do disco em dia (src/index), quando há: responde o tamanho sem reler a pasta. */
+export const diskIndex = new AsyncLocalStorage();
 
 export function createLimiter(n) {
   let active = 0;
@@ -89,6 +91,12 @@ export async function measure(paths, { budgetMs } = {}) {
       total.size += Number(((st.size + CLUSTER - 1n) / CLUSTER) * CLUSTER);
       total.files++;
       total.newest = Math.max(total.newest, Number(st.mtimeMs));
+      return;
+    }
+    const known = await diskIndex.getStore()?.size(p).catch(() => null);
+    if (known) {
+      for (const k of ['size', 'logical', 'files', 'unreadable']) total[k] += known[k];
+      total.newest = Math.max(total.newest, known.newest);
       return;
     }
     const r = await measureSlots(() => walkJs(p, { signal, largeFileMin: Infinity }));

@@ -47,7 +47,7 @@ export function createApi(token) {
     clean: (items) => call('POST', '/api/clean', { items }),
     health: (opts = {}) => call('GET', '/api/health?' + q(opts)),
     job: (jobId) => call('GET', '/api/clean/' + encodeURIComponent(jobId)),
-    startup: () => call('GET', '/api/startup'),
+    startup: (fresh) => call('GET', '/api/startup' + (fresh ? '?fresh=1' : '')),
     startupSet: (id, enabled) => call('POST', '/api/startup/set', { id, enabled }),
     emptyBin: () => call('POST', '/api/recycle-bin/empty', { confirm: true }),
     memory: () => call('GET', '/api/memory'),

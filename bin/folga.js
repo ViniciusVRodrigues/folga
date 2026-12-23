@@ -8,6 +8,7 @@ if (args[0] === '--conferir') {
   // Só carrega tudo e sai: é como a atualização sabe que a versão nova abre.
   await import('../src/server.js');
   await import('../src/auto/run.js');
+  await import('../src/index/index.js');
   await import('../src/update.js');
   process.exit(0);
 }
@@ -53,6 +54,10 @@ if (args[0] === 'auto') {
       for (const a of res.avisos) console.log(`aviso: ${a}`);
       console.log(`relatório: ${res.relatorio}`);
     }
+    if (!res.desligado && !res.ocupado) {
+      const { keepIndex } = await import('../src/index/index.js');
+      await keepIndex({ full: !res.naoComecou });
+    }
     process.exit(0);
   } catch (e) {
     console.error(`folga auto: ${e.message}`);
@@ -64,6 +69,7 @@ await updateAndRerun();
 
 const { execFile } = await import('node:child_process');
 const { startServer } = await import('../src/server.js');
+const { fastParts } = await import('../src/index/index.js');
 let port = 0;
 const i = args.indexOf('--port');
 if (i !== -1) {
@@ -75,13 +81,15 @@ if (i !== -1) {
 }
 const noOpen = args.includes('--no-open');
 
-const srv = await startServer({ port });
+const srv = await startServer({ port, ...fastParts() });
 console.log(`folga rodando em ${srv.url}`);
 
 if (!noOpen && process.platform === 'win32') {
   // O título vazio é '' (o Node o entrega como ""); a URL só tem http://127.0.0.1:porta/#t=hex.
   execFile('cmd', ['/c', 'start', '', srv.url], { windowsHide: true }, () => {});
 }
+
+srv.warm();
 
 const stop = () => { srv.close().then(() => process.exit(0)); };
 process.on('SIGINT', stop);

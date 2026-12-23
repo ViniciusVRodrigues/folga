@@ -6,8 +6,58 @@ import * as platform from '../platform/index.js';
 
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 
+const DRIVE = /^[a-z]:\\$/i;
+
 export function register(router, ctx) {
   const { events, state } = ctx;
+
+  /** Pelo índice: unidade inteira, ou pasta de uma unidade já indexada. null = varredura comum. */
+  async function scanIndexed(root, { signal, onProgress }) {
+    const ix = ctx.index;
+    if (!ix || !(DRIVE.test(root) || ix.rootOf(root))) return null;
+    const drive = ix.rootOf(root) || root;
+    const t0 = performance.now();
+    try {
+      const r = await ix.refresh(drive, { signal, onProgress });
+      // cancelou: fica a leitura anterior, se havia uma
+      if (r.state === 'cancelled' && ix.has(root)) return { ...(await indexed(root)), partial: true };
+      if (r.state !== 'ready') return null;
+      return await indexed(root, performance.now() - t0);
+    } catch { return null; }
+  }
+
+  async function indexed(root, elapsedMs = 0) {
+    const top = await ctx.index.tree(root);
+    if (!top) return null;
+    const { unreadable = 0 } = await ctx.index.size(root) || {};
+    return {
+      live: ctx.index, root: { path: top.path }, partial: false, admin: false, elapsedMs: Math.round(elapsedMs),
+      files: top.files, dirs: top.dirs, bytes: top.size, unreadable,
+    };
+  }
+
+  // Ao abrir, o mapa já aparece com a última leitura; a atualização troca os números por baixo.
+  if (ctx.index) {
+    ctx.warm.push(async () => {
+      const root = ctx.index.system;
+      const r = await ctx.index.refresh(root, { wait: false });
+      if (!ctx.index.has(root) && r.state === 'building') await ctx.index.refresh(root);
+      const show = async (stale = null) => {
+        const result = await indexed(root);
+        if (!result || (state.scan && !state.scan.auto)) return;
+        result.stale = stale; // leitura anterior, enquanto a nova é feita
+        const id = state.scan?.id || 's' + (++state.seq);
+        state.scan = {
+          id, root, running: false, controller: new AbortController(), result, admin: false, auto: true,
+          progress: { files: result.files, dirs: result.dirs, bytes: result.bytes, unreadable: result.unreadable, elapsedMs: 0 },
+        };
+        events.broadcast('scan-done', summary(id, result));
+      };
+      const old = r.state === 'building' && await ctx.index.status(root);
+      await show(old?.state === 'building' ? iso(old.readAt) : null);
+      if (old?.state === 'building') { await ctx.index.refresh(root); await show(); }
+    });
+  }
 
   router.get('/api/drives', async () => ({
     drives: await platform.drives(),
@@ -18,7 +68,7 @@ export function register(router, ctx) {
   const canElevate = process.platform === 'win32';
   const summary = (scanId, res, extra = {}) => ({
     scanId, partial: !!res?.partial, files: res?.files || 0, dirs: res?.dirs || 0, bytes: res?.bytes || 0,
-    unreadable: res?.unreadable || 0, elapsedMs: res?.elapsedMs || 0, admin: !!res?.admin, ...extra,
+    unreadable: res?.unreadable || 0, elapsedMs: res?.elapsedMs || 0, admin: !!res?.admin, stale: res?.stale || null, ...extra,
   });
 
   router.post('/api/scan', async ({ body }) => {
@@ -42,7 +92,9 @@ export function register(router, ctx) {
       if (state.scan === scan) state.scan = prev;
       events.broadcast('scan-done', summary(scanId, prev?.result, { root: prev?.root || null, ...extra }));
     };
-    (ctx.scanTree || scanTree)(scan.root, {
+    const direct = ctx.scanTree || scanTree;
+    const read = async (root, opts) => (!admin && await scanIndexed(root, opts)) || direct(root, opts);
+    read(scan.root, {
       signal: controller.signal,
       largeFileMin: ctx.largeFileMin,
       admin: !!admin,
@@ -66,7 +118,7 @@ export function register(router, ctx) {
     const scan = state.scan;
     if (!scan) return { state: 'idle', root: null, progress: null, partial: false, admin: false, canElevate };
     const st = scan.running ? 'running' : scan.result ? 'done' : 'idle';
-    return { state: st, root: scan.root, progress: scan.progress || null, partial: !!(scan.result?.partial), admin: !!scan.admin, canElevate };
+    return { state: st, root: scan.root, progress: scan.progress || null, partial: !!(scan.result?.partial), admin: !!scan.admin, stale: scan.result?.stale || null, canElevate };
   });
 
   router.post('/api/scan/cancel', async () => {
@@ -79,14 +131,15 @@ export function register(router, ctx) {
     if (!scan?.result) throw new HttpError(409, 'NO_SCAN', 'Nenhuma varredura concluída');
     const result = scan.result;
     if (typeof query.path !== 'string' || !path.isAbsolute(query.path)) throw new HttpError(404, 'NOT_FOUND', 'Fora da raiz da varredura');
-    const node = result.index.get(pathKey(query.path));
+    const inside = (p) => (pathKey(p) + '\\').startsWith(pathKey(result.root.path).replace(/\\$/, '') + '\\');
+    const node = result.live ? inside(query.path) && await result.live.tree(path.resolve(query.path)) : result.index.get(pathKey(query.path));
     if (!node) throw new HttpError(404, 'NOT_FOUND', 'Fora da raiz da varredura');
     const limit = Math.max(1, Math.min(5000, parseInt(query.limit, 10) || 200));
 
     const items = [
       ...node.children.map((c) => ({
         name: c.name, path: c.path, type: 'dir', size: c.size, alloc: c.alloc,
-        items: c.children.length + c.directFiles,
+        items: c.items ?? c.children.length + c.directFiles,
         noAccess: c.noAccess, mtime: iso(c.mtime),
       })),
       ...node.topFiles.map((f) => ({
@@ -113,8 +166,9 @@ export function register(router, ctx) {
     if (!result) throw new HttpError(409, 'NO_SCAN', 'Nenhuma varredura concluída');
     const min = Number(query.min);
     const floor = Number.isFinite(min) && query.min !== undefined ? min : 500 * 1024 ** 2;
+    const files = result.live ? await result.live.large(result.root.path, floor) : result.largeFiles;
     return {
-      files: result.largeFiles.filter((f) => f.size >= floor).map((f) => ({ path: f.path, size: f.size, mtime: iso(f.mtime), ext: f.ext })),
+      files: files.filter((f) => f.size >= floor).map((f) => ({ path: f.path, size: f.size, mtime: iso(f.mtime), ext: f.ext })),
     };
   });
 }

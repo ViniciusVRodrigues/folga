@@ -5,6 +5,7 @@ import { knownLocations } from '../platform/index.js';
 import { makeDeps, runJob } from '../clean/job.js';
 import { buildAdminScript } from '../clean/admin.js';
 import { wouldBePermanent } from '../clean/bin.js';
+import { forgetWindowsSizes } from '../catalog/index.js';
 
 const STEAM_URL = /^steam:\/\/(uninstall|nav\/games\/details)\/\d+$/;
 
@@ -58,7 +59,7 @@ export function register(router, ctx) {
     state.clean.jobs.set(jobId, job);
     state.clean.queue = state.clean.queue.then(() => runJob(job, plan, { events, deps, env })).catch(() => {
       job.status = 'done';
-    });
+    }).finally(forgetWindowsSizes);
     return reply(202, { jobId, plan: planOut });
   });
 

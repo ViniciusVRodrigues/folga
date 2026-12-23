@@ -29,6 +29,8 @@ O navegador abre sozinho em `http://127.0.0.1:<porta>`. Para escolher a porta: `
 
 **Atualiza sozinho.** Clonado com o git, o folga busca a versão nova da `main` ao abrir e antes de cada limpeza automática. Se você mudou algo na pasta ou está em outra branch, ele não mexe em nada. Se a versão nova não abrir, volta à anterior. Para pular: `--sem-atualizar`.
 
+**Lê o disco inteiro uma vez.** Depois disso, o folga usa o diário de mudanças do Windows para reler só as pastas que mudaram. O índice fica em `%LOCALAPPDATA%\folga\cache` e não sai do seu PC; pode apagar, ele se refaz.
+
 ## Modo automático (opcional)
 `folga auto` roda sem tela, para uma tarefa agendada, e mantém uma meta de espaço livre no disco do sistema.
 
