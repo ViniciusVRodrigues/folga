@@ -25,9 +25,9 @@ export function buildStartup() {
     it('folder', 'Atalho antigo', null, 'yours', true, undefined, 'Atalho na pasta Inicializar.', STAYS),
     it('task', 'Minha rotina', null, 'yours', true, undefined, ...task, { guide: steps('Abra o menu Iniciar, digite "Agendador de Tarefas" e abra.', 'À esquerda, clique em "Biblioteca do Agendador de Tarefas".', 'Clique com o botão direito em "Minha rotina" e escolha "Desabilitar".') }),
     it('service', 'Rede Privada', 'Exemplo Rede', 'yours', true, 7, 'Rede privada entre os seus aparelhos.', 'Este PC pode ficar fora da rede privada.', { guide: steps('Abra o menu Iniciar, digite "Serviços" e escolha "Executar como administrador".', 'Dê dois cliques em "Rede Privada".', 'Em "Tipo de inicialização", troque "Automático" por "Manual" e clique em OK. Para voltar, escolha "Automático".') }),
-    it('run', 'Painel de Áudio', 'Exemplo Áudio', 'keep', true, 12, 'Acompanha uma peça do PC, como som, vídeo ou rede.', 'Algum recurso dessa peça pode parar de funcionar. Na dúvida, deixe ligado.'),
-    it('run', 'Ícone da Segurança do Windows', 'Microsoft Corporation', 'security', true, 3, 'Protege este PC.', 'O PC ficaria sem essa proteção. Deixe ligado.', { scope: 'machine' }),
-    it('run', 'Antivírus Exemplo', 'Exemplo Proteção', 'security', false, 0, 'Protege este PC.', 'O PC ficaria sem essa proteção. Deixe ligado.'),
+    it('run', 'Painel de Áudio', 'Exemplo Áudio', 'keep', true, 12, 'Acompanha uma peça do PC, como som, vídeo ou rede.', 'Algum recurso dessa peça pode parar de funcionar.'),
+    it('run', 'Ícone da Segurança do Windows', 'Microsoft Corporation', 'security', true, 3, 'Protege este PC.', 'Essa proteção deixa de abrir com o Windows.', { scope: 'machine' }),
+    it('run', 'Antivírus Exemplo', 'Exemplo Proteção', 'security', false, 0, 'Protege este PC.', 'Essa proteção deixa de abrir com o Windows.'),
     it('store', 'App da Empresa', 'Exemplo Ltda', 'yours', true, 0, 'Aplicativo da Store.', STAYS, { byPolicy: true, canToggle: false }),
   ];
   for (let i = 1; i <= 19; i++) list.push(it(i % 2 ? 'store' : 'run', 'Aplicativo ' + i, 'Exemplo ' + i, i % 3 ? 'optional' : 'yours', i > 14, i > 14 ? i * 9 : 0, 'Programa.', STAYS));

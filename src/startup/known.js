@@ -51,10 +51,10 @@ export function isSecurity(text) { return SECURITY.test(text); }
 
 /** Devolve { name, what, effect, advice } com null no que não se sabe. */
 export function describe(text) {
-  if (isSecurity(text)) return { name: null, what: 'Protege este PC.', effect: 'O PC ficaria sem essa proteção. Deixe ligado.', advice: 'security' };
+  if (isSecurity(text)) return { name: null, what: 'Protege este PC.', effect: 'Essa proteção deixa de abrir com o Windows.', advice: 'security' };
   const k = KNOWN.find((x) => x.re.test(text));
   if (k) return k;
-  if (DRIVER.test(text)) return { name: null, what: 'Acompanha uma peça do PC, como som, vídeo ou rede.', effect: 'Algum recurso dessa peça pode parar de funcionar. Na dúvida, deixe ligado.', advice: 'keep' };
+  if (DRIVER.test(text)) return { name: null, what: 'Acompanha uma peça do PC, como som, vídeo ou rede.', effect: 'Algum recurso dessa peça pode parar de funcionar.', advice: 'keep' };
   if (UPDATER.test(text)) return { name: null, what: 'Procura atualizações de um programa.', effect: 'O programa pode ficar desatualizado, inclusive em correções de segurança.', advice: 'keep' };
   return { name: null, what: null, effect: null, advice: 'yours' };
 }
