@@ -1,5 +1,5 @@
 // API de mentira para desenvolver e testar a UI sem o servidor (?mock=1).
-// Fixtures tiradas do raio-x real do PC: C: com 953 GB e 16 GB livres.
+// Dados inventados: nada aqui vem de um PC real.
 import { ApiError } from './api.js';
 import { createStartupMock } from './mock-startup.js';
 import { mockHealth } from './mock-health.js';
@@ -14,7 +14,7 @@ function hash12(s) {
   return h.toString(16).padStart(8, '0') + 'a1b2'.slice(0, 4);
 }
 
-const HOME = 'C:\\Users\\vinic';
+const HOME = 'C:\\Users\\pessoa';
 
 function item(id, name, size, o = {}) {
   return {
@@ -98,8 +98,8 @@ export function buildCleanup(now = Date.now()) {
       item('apps.vscode-workspace', 'VS Code: dados de workspaces', 1.2 * GB, { risk: 'medium', what: 'Estado salvo de cada pasta que você abriu no VS Code.', after: 'Você perde abas abertas e histórico local de alguns projetos.', paths: [HOME + '\\AppData\\Roaming\\Code\\User\\workspaceStorage'] }),
     ] },
     { id: 'dev', name: 'Desenvolvimento', items: [
-      nm('ermo', 1.1 * GB, 12), nm('uai', 930 * MB, 40), nm('folga', 310 * MB, 2), nm('loja-teste', 640 * MB, 260), nm('blog-antigo', 480 * MB, 410),
-      item('dev.next:' + hash12('ermo-next'), '.next', 350 * MB, { what: 'Build do Next.js do projeto ermo.', after: 'Rode npm run build ou o servidor de desenvolvimento para recriar.', paths: ['C:\\GitHub\\ermo\\.next'], regenerable: true, project: proj('ermo', 12) }),
+      nm('portal', 1.1 * GB, 12), nm('agenda', 930 * MB, 40), nm('folga', 310 * MB, 2), nm('loja-teste', 640 * MB, 260), nm('blog-antigo', 480 * MB, 410),
+      item('dev.next:' + hash12('portal-next'), '.next', 350 * MB, { what: 'Build do Next.js do projeto portal.', after: 'Rode npm run build ou o servidor de desenvolvimento para recriar.', paths: ['C:\\GitHub\\portal\\.next'], regenerable: true, project: proj('portal', 12) }),
       item('dev.npm-cache', 'Cache do npm', 2.1 * GB, { what: 'Pacotes que o npm já baixou.', after: 'O próximo npm install baixa de novo o que precisar.', paths: [HOME + '\\AppData\\Local\\npm-cache'], regenerable: true }),
       item('dev.gradle-caches', 'Cache do Gradle', 1.3 * GB, { what: 'Dependências e builds guardados pelo Gradle.', paths: [HOME + '\\.gradle\\caches'], regenerable: true }),
       item('dev.cargo-registry', 'Cache do Cargo (Rust)', 2.4 * GB, { risk: 'medium', what: 'Código-fonte de bibliotecas Rust já baixadas.', after: 'O Cargo baixa de novo, mas precisa de internet.', paths: [HOME + '\\.cargo\\registry'] }),
@@ -132,7 +132,7 @@ function buildTreeC() {
   for (let i = 0; i < 260; i++) docs.push(ff('nota-' + String(i).padStart(3, '0') + '.txt', (20 + (i % 37) * 3) * 1024, i));
   docs.push(dz('Projetos', 12 * GB), ff('java_pid4128.hprof', 2.2 * GB, 40));
   return dd('C:\\', [
-    dd('Users', [dd('vinic', [
+    dd('Users', [dd('pessoa', [
       dd('AppData', [
         dd('Local', [dz('Docker', 73 * GB), dz('Temp', 7 * GB), dz('Google', 4.1 * GB), dz('Programs', 12 * GB), dz('Packages', 9 * GB), dz('Microsoft', 11 * GB), dz('npm-cache', 2.1 * GB), dz('NVIDIA', 1.6 * GB)]),
         dz('Roaming', 6.4 * GB), dz('LocalLow', 0.3 * GB),
@@ -145,7 +145,7 @@ function buildTreeC() {
     dd('Program Files (x86)', [dd('Steam', [dd('steamapps', [dd('common', [
       dz('Red Dead Redemption 2', 113 * GB), dz('Cyberpunk 2077', 72 * GB), dz('Elden Ring', 70 * GB), dz('Hollow Knight', 9 * GB), dz('Stardew Valley', 1 * GB)]),
       dz('shadercache', 2.6 * GB)])]), dz('Microsoft', 2.2 * GB)]),
-    dd('GitHub', [dz('ermo', 4.1 * GB), dz('uai', 3.2 * GB), dz('folga', 0.4 * GB), dz('loja-teste', 1.1 * GB), dz('blog-antigo', 0.9 * GB)]),
+    dd('GitHub', [dz('portal', 4.1 * GB), dz('agenda', 3.2 * GB), dz('folga', 0.4 * GB), dz('loja-teste', 1.1 * GB), dz('blog-antigo', 0.9 * GB)]),
     dz('Epic Games', 130 * GB), dz('Backups', 91 * GB), dz('ProgramData', 8 * GB),
     ff('pagefile.sys', 16 * GB, 3), ff('hiberfil.sys', 12 * GB, 3), ff('swapfile.sys', 0.25 * GB, 3),
     dz('System Volume Information', 0, { noAccess: true }), dz('$Recycle.Bin', 0, { noAccess: true }),
@@ -295,14 +295,14 @@ export function createMockApi({ delay = 120, adminDeclined = false, health } = {
     async largeFiles(min = 524288000) {
       if (!scanRoot) throw new ApiError('NO_SCAN', 'Faça uma varredura primeiro.', 409);
       const files = [
-        ['C:\\Users\\vinic\\AppData\\Local\\Docker\\wsl\\disk\\docker_data.vhdx', 73 * GB, 'vhdx', 1],
+        ['C:\\Users\\pessoa\\AppData\\Local\\Docker\\wsl\\disk\\docker_data.vhdx', 73 * GB, 'vhdx', 1],
         ['C:\\pagefile.sys', 16 * GB, 'sys', 3], ['C:\\hiberfil.sys', 12 * GB, 'sys', 3],
         ['C:\\Program Files (x86)\\Steam\\steamapps\\common\\Red Dead Redemption 2\\x64\\data\\data0.rpf', 6.1 * GB, 'rpf', 90],
-        ['C:\\Users\\vinic\\Downloads\\Windows11_23H2.iso', 5.6 * GB, 'iso', 140],
-        ['C:\\Users\\vinic\\models\\llama-3-8b.Q4.gguf', 4.7 * GB, 'gguf', 30],
-        ['C:\\Users\\vinic\\Documents\\java_pid4128.hprof', 2.2 * GB, 'hprof', 40],
-        ['C:\\Users\\vinic\\Videos\\viagem-2023.mp4', 1.8 * GB, 'mp4', 330], ['C:\\Backups\\fotos.zip', 0.9 * GB, 'zip', 500],
-        ['C:\\Users\\vinic\\Videos\\tutorial.mkv', 0.6 * GB, 'mkv', 60],
+        ['C:\\Users\\pessoa\\Downloads\\Windows11_23H2.iso', 5.6 * GB, 'iso', 140],
+        ['C:\\Users\\pessoa\\models\\llama-3-8b.Q4.gguf', 4.7 * GB, 'gguf', 30],
+        ['C:\\Users\\pessoa\\Documents\\java_pid4128.hprof', 2.2 * GB, 'hprof', 40],
+        ['C:\\Users\\pessoa\\Videos\\viagem-2023.mp4', 1.8 * GB, 'mp4', 330], ['C:\\Backups\\fotos.zip', 0.9 * GB, 'zip', 500],
+        ['C:\\Users\\pessoa\\Videos\\tutorial.mkv', 0.6 * GB, 'mkv', 60],
       ].filter((f) => f[1] >= min).map(([path, size, ext, age]) => ({ path, size, ext, mtime: new Date(now - age * DAY).toISOString() }));
       return wait({ files });
     },
