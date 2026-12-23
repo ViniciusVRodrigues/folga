@@ -36,7 +36,7 @@ export function createSelection() {
   const modes = new Map(); // id -> 'trash' | 'delete'
   return {
     has: (id) => modes.has(id),
-    add(id, mode = 'trash') { if (!modes.has(id)) modes.set(id, mode); },
+    add(id) { if (!modes.has(id)) modes.set(id, 'trash'); },
     remove(id) { modes.delete(id); },
     toggle(id) { if (modes.has(id)) modes.delete(id); else modes.set(id, 'trash'); return modes.has(id); },
     clear() { modes.clear(); },

@@ -9,7 +9,7 @@ Duas personas (uma leiga, uma dev que joga) usaram o app e travaram nos mesmos p
 ## O que muda
 - "Ler em segundos": a unidade inteira é lida pela tabela de arquivos do NTFS, com permissão do Windows, também no meio da leitura comum.
 - Arquivos e pastas podem ser marcados e apagados no mapa e em "Arquivos grandes", com mouse ou teclado.
-- Um destino só na confirmação, lembrado para a próxima.
+- Um destino só na confirmação, sempre começando pela Lixeira.
 - O resultado separa o liberado do que está na Lixeira; um comando que não tirou nada aparece como falha.
 - Exclusão em paralelo; ao terminar, o que saiu some das telas sem medir tudo de novo.
 

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import trashDefault from 'trash';
-import { checkPath, isInside } from './guard.js';
+import { checkPath, isInside, realNative } from './guard.js';
 import { removeTree, reasonOf } from './remove.js';
 import { binInfo as binInfoDefault, wouldBePermanent } from './bin.js';
 import { runCommand } from './commands.js';
@@ -76,8 +76,9 @@ async function collectTargets(entry, env) {
       // Sem raiz que contenha o caminho, falha: nunca promover o próprio alvo a raiz.
       const root = (entry.roots || entry.paths).find((r) => isInside(base, r));
       if (!root) { failures.push('outside-root'); return []; }
-      if (entry.pick && pickReason(base, env)) { failures.push('protected'); return []; }
-      return await check(base, { allowedRoot: root }) ? [await target(base)] : [];
+      if (!await check(base, { allowedRoot: root })) return [];
+      if (entry.pick && (pickReason(base, env) || pickReason(await realNative(base).catch(() => path.parse(base).root), env))) { failures.push('protected'); return []; }
+      return [await target(base)];
     }
     if (!await check(base, { allowedRoot: base, contents: true })) return [];
     let names = [];

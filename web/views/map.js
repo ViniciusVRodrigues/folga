@@ -72,6 +72,12 @@ function running(ctx, root) {
   return root;
 }
 
+/** Pasta de cima, ou null na raiz da unidade. */
+function parentOf(p) {
+  const up = p.replace(/\\[^\\]+\\?$/, '');
+  return up === p || !up ? null : /^[a-z]:$/i.test(up) ? up + '\\' : up;
+}
+
 function done(ctx, root) {
   const scan = ctx.state.scan;
   const cur = { path: ctx.state.mapPath || scan.rootPath, data: null, active: null };
@@ -80,6 +86,12 @@ function done(ctx, root) {
   root.append(bar, body);
   let mounted = true;
   ctx.cleanups.push(() => { mounted = false; });
+
+  // sem foco em lugar nenhum: seta entra na lista, Backspace sobe
+  let keys = null;
+  const loose = (e) => { if (document.activeElement === document.body || document.activeElement?.id === 'view-title') keys?.(e); };
+  document.addEventListener('keydown', loose);
+  ctx.cleanups.push(() => document.removeEventListener('keydown', loose));
 
   let firstLoad = true; // também ao recarregar a mesma pasta: não rouba o foco nem cria histórico
   async function load(path, fromHistory = false) {
@@ -97,7 +109,7 @@ function done(ctx, root) {
       if (!mounted) return;
       if (e.code === 'NO_SCAN') { scan.status = 'idle'; ctx.render(); return; }
       // pasta de uma varredura anterior, vinda do histórico
-      if (e.code === 'NOT_FOUND' && path !== scan.rootPath) { load(scan.rootPath, true); return; }
+      if (e.code === 'NOT_FOUND' && path !== scan.rootPath) { load(parentOf(path) || scan.rootPath, true); return; }
       clear(body).append(h('p', { class: 'error', role: 'alert' }, e.message));
     }
   }
@@ -140,12 +152,13 @@ function done(ctx, root) {
     entries.forEach((c, i) => {
       const isDir = c.type === 'dir';
       const item = ctx.pick(c);
+      const lock = item.action === 'locked';
       const row = h('li', {
         class: 'row' + (isDir ? ' row-dir' : ''), tabindex: i === 0 ? '0' : '-1', 'data-path': c.path,
         onclick: (e) => {
-          if (e.target.closest('.chk-wrap')) return;
+          if (e.target.closest('.chk-wrap')) { if (lock) ctx.lockedToast(); return; }
           if (isDir && !c.noAccess && !e.shiftKey && !e.ctrlKey) load(c.path);
-          else { setActive(c.path); row.querySelector('input.chk')?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: e.shiftKey })); }
+          else if (lock) { setActive(c.path); ctx.lockedToast(); } else { setActive(c.path); row.querySelector('input.chk')?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: e.shiftKey })); }
         },
         oncontextmenu: (e) => { setActive(c.path); fileMenu(ctx, e, item, row); },
         onfocus: () => setActive(c.path, 'list'),
@@ -191,12 +204,13 @@ function done(ctx, root) {
       else if (e.key === 'Enter') {
         const c = entryOf(cur.active);
         if (c && c.type === 'dir' && !c.noAccess) { e.preventDefault(); load(c.path); }
-      } else if (e.key === ' ') { e.preventDefault(); rowEls.find((r) => r.dataset.path === cur.active)?.querySelector('input.chk')?.click(); } else if (e.key === 'Delete' && !ctx.selection.size) {
+      } else if ((e.key === ' ' || e.key === 'Delete' && !ctx.selection.size) && entryOf(cur.active)?.locked) { e.preventDefault(); ctx.lockedToast(); } else if (e.key === ' ') { e.preventDefault(); rowEls.find((r) => r.dataset.path === cur.active)?.querySelector('input.chk')?.click(); } else if (e.key === 'Delete' && !ctx.selection.size) {
         const c = entryOf(cur.active);
-        if (c && !c.locked) { ctx.selection.add(c.id, ctx.destination()); ctx.syncChecks(); }
+        if (c && !c.locked) { ctx.selection.add(c.id); ctx.syncChecks(); }
       }
     }
     list.addEventListener('keydown', (e) => onKeys(rowEls, e));
+    keys = (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); rowEls.find((r) => r.tabIndex === 0)?.focus(); } else if (e.key === 'Backspace' && d.parent) { e.preventDefault(); load(d.parent); } };
 
     let lastW = 0;
     function layout() {

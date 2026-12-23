@@ -68,7 +68,8 @@ export function openCleanModal(ctx, origin) {
     ...(ctx.state.cleanup?.categories || []).filter((c) => c.items.length),
   ];
   const index = ctx.index;
-  ctx.selection.setAll(ctx.destination());
+  let dest = 'trash'; // sempre começa pela opção que tem volta
+  ctx.selection.setAll(dest);
   const read = () => buildModel(ctx.selection, cats, index);
   let model = read();
 
@@ -82,12 +83,12 @@ export function openCleanModal(ctx, origin) {
   let ack = false;
   const confirm = h('button', { class: 'btn btn-danger', type: 'button', onclick: go }, icon('trash'), t('modal.confirm', { n: model.count, size: formatBytes(model.total) }));
   const list = h('div', { class: 'dlg-list' });
-  const ackSlot = h('div');
+  const ackSlot = h('div', { class: 'ack-slot' });
 
   const target = canChoose
     ? h('fieldset', { class: 'mode' }, h('legend', { class: 'sr' }, t('modal.mode')),
       ['trash', 'delete'].map((m) => h('label', { class: 'mode-opt' },
-        h('input', { type: 'radio', name: 'dest', value: m, checked: ctx.destination() === m, onchange: () => { ctx.setDestination(m); ctx.selection.setAll(m); paint(); } }),
+        h('input', { type: 'radio', name: 'dest', value: m, checked: dest === m, onchange: () => { dest = m; ctx.selection.setAll(m); paint(); } }),
         h('span', null, t(m === 'trash' ? 'modal.optBin' : 'modal.optDelete')))))
     : all().every((l) => !l.permanent) ? h('p', { class: 'dest dest-trash' }, icon('trash'), t('modal.toBin')) : null;
 
@@ -95,7 +96,7 @@ export function openCleanModal(ctx, origin) {
     const it = line.item;
     const perm = isPermanent(ctx.selection, it);
     // com tudo indo para o destino escolhido, só a exceção leva selo
-    const odd = perm !== (canChoose ? ctx.destination() === 'delete' : false);
+    const odd = perm !== (canChoose ? dest === 'delete' : false);
     return h('li', { class: 'dlg-line' },
       h('div', { class: 'dlg-line-main' }, h('span', { class: 'dlg-name', title: it.paths?.[0] }, it.name), h('span', { class: 'num' }, formatBytes(it.size))),
       it.risk !== 'low' && !it.pick || odd ? h('div', { class: 'item-badges' }, it.risk !== 'low' && !it.pick ? riskBadge(it.risk) : null,
@@ -147,7 +148,7 @@ export function openCleanModal(ctx, origin) {
   confirm.toggleAttribute('data-initial', safe);
   const d = openDialog({
     title: t('modal.title'), origin, wide: true,
-    body: [target, list, ackSlot],
-    footer: [h('button', { class: 'btn', type: 'button', 'data-initial': safe ? null : '', onclick: () => d.close() }, t('action.cancel')), confirm],
+    body: [target, list],
+    footer: [ackSlot, h('button', { class: 'btn', type: 'button', 'data-initial': safe ? null : '', onclick: () => d.close() }, t('action.cancel')), confirm],
   });
 }

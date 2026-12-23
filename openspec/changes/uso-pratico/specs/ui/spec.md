@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Seleção rápida
-No mapa, em "Arquivos grandes" e nas categorias, Shift+clique SHALL marcar o intervalo, Ctrl+A tudo o que está na tela e Delete SHALL abrir a confirmação. O botão direito num arquivo SHALL oferecer abrir no Explorer, copiar o caminho e apagar. A confirmação SHALL ter um destino só para todos os itens, lembrado na próxima vez.
+No mapa, em "Arquivos grandes" e nas categorias, Shift+clique SHALL marcar o intervalo, Ctrl+A tudo o que está na tela e Delete SHALL abrir a confirmação. O botão direito num arquivo SHALL oferecer abrir no Explorer, copiar o caminho e apagar. A confirmação SHALL ter um destino só para todos os itens e SHALL abrir sempre em "Lixeira".
 
 #### Scenario: Só com o teclado
 - **WHEN** a pessoa está numa linha do mapa e aperta Delete e Enter

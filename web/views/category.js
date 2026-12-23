@@ -16,7 +16,7 @@ export function renderCategory(ctx, id) {
   root.append(h('h1', { id: 'view-title', tabindex: '-1' }, cat.name), h('p', { class: 'muted' }, t('category.total', { size: formatBytes(cat.size), n: cat.items.length })));
   const safe = cat.items.filter((i) => i.risk === 'low' && i.action === 'clean' && !i.needsAdmin);
   const all = cat.items.filter(isSelectable);
-  const mark = (list, label) => h('button', { class: 'btn', type: 'button', onclick: () => { list.forEach((i) => ctx.selection.add(i.id, ctx.destination())); ctx.syncChecks(); } }, icon('check-circle'), label);
+  const mark = (list, label) => h('button', { class: 'btn', type: 'button', onclick: () => { list.forEach((i) => ctx.selection.add(i.id)); ctx.syncChecks(); } }, icon('check-circle'), label);
   const buttons = [
     safe.length && safe.length < all.length && cat.id !== 'downloads' ? mark(safe, t('category.selectSafe', { n: safe.length })) : null,
     all.length > 1 ? mark(all, t('category.selectAll', { n: all.length })) : null,

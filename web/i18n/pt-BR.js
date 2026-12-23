@@ -197,6 +197,7 @@ export const messages = {
   'scan.adminWait': 'Se o Windows pedir permissão, confirme na janela dele. Ela pode abrir atrás do navegador.',
   'scan.adminDeclined': 'Leitura como administrador cancelada. A varredura anterior continua aqui.',
   'scan.adminFailed': 'A leitura como administrador falhou. A varredura anterior continua aqui.',
+  'scan.cancelled': 'Leitura cancelada.',
   'scan.boostDeclined': 'Permissão não dada. A leitura comum continua.',
   'scan.boostFailed': 'A leitura rápida não funcionou neste disco. A comum continua.',
   'scan.donePartial': 'Varredura parcial: você cancelou antes do fim.',

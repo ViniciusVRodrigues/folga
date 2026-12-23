@@ -234,6 +234,8 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 .mode { border: 0; padding: 0; margin: 0; display: flex; gap: 8px; flex-wrap: wrap; }
 .mode-opt { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
 .mode-opt input { width: 20px; height: 20px; accent-color: var(--accent); }
+.ack-slot { flex-basis: 100%; }
+.ack-slot:empty { display: none; }
 .ack { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--medium); border-radius: 8px; cursor: pointer; }
 .script { margin: 8px 0 0; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: auto; max-height: 220px; white-space: pre; font-size: .8125rem; }
 

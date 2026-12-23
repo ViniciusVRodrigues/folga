@@ -3,7 +3,8 @@ import path from 'node:path';
 import { knownLocations as realLocations } from '../platform/index.js';
 import { knownLocations as winLocations } from '../platform/win32.js';
 
-const realNative = (p) => new Promise((res, rej) => fs.realpath.native(p, (e, r) => (e ? rej(e) : res(r))));
+/** Caminho como o disco o conhece: nome curto (PROGRA~1), `subst` e link viram o nome de verdade. */
+export const realNative = (p) => new Promise((res, rej) => fs.realpath.native(p, (e, r) => (e ? rej(e) : res(r))));
 const low = (p) => path.resolve(p).toLowerCase();
 const sep = path.sep;
 
@@ -85,6 +86,8 @@ export async function checkPath(p, { allowedRoot, env, contents = false } = {}) 
     const realRoot = await realNative(root);
     const realP = await realNative(abs);
     if (low(realP) !== low(path.join(realRoot, rel))) return { ok: false, reason: 'reparse' };
+    const real = protectedReason(realP, { env, contents });
+    if (real) return { ok: false, reason: real };
   } catch (e) {
     return { ok: false, reason: e.code === 'ENOENT' ? 'not-found' : 'access-denied' };
   }

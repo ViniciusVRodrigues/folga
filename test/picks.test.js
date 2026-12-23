@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { startServer } from '../src/server.js';
 import { pickReason } from '../src/clean/picks.js';
+import { checkPath } from '../src/clean/guard.js';
 import { request, waitFor } from './helpers.js';
 
 const win = process.platform === 'win32';
@@ -40,7 +42,8 @@ test('apaga pelo mapa: vai para a Lixeira, e o mapa e a lista já vêm sem o que
   assert.equal((await clean([path.join(root, 'fica.txt')])).status, 409, 'caminho no lugar do ID');
   assert.equal((await clean([id('velho')], 'delete')).status, 400, 'arquivo da pessoa nunca é apagado de vez');
 
-  const job = await clean([id('velho'), id('solto.iso')]);
+  const inner = (await api('/api/tree?path=' + encodeURIComponent(path.join(root, 'velho')))).json.children[0].id;
+  const job = await clean([id('velho'), id('solto.iso'), inner]); // o de dentro sai com a pasta, sem contar duas vezes
   assert.deepEqual(job.items.map((i) => i.status), ['done', 'done']);
   assert.equal(job.movedToBin, job.freed);
   assert.deepEqual(trashed.map((p) => path.basename(p)).sort(), ['solto.iso', 'velho']);
@@ -57,4 +60,31 @@ test('não oferece o que quebraria o Windows, um programa ou outra conta', { ski
   for (const p of no) assert.ok(pickReason(p, env), p);
   const yes = ['C:\\Users\\ana\\Downloads\\filme.mp4', 'C:\\Users\\ana\\Documents\\velho', 'C:\\Users\\ana\\AppData\\Local\\Jogo', 'C:\\Backups', 'D:\\Filmes\\a.mkv'];
   for (const p of yes) assert.equal(pickReason(p, env), null, p);
+});
+
+test('nome curto ou atalho da pasta não esconde que ela é protegida', { skip: !win }, async (t) => {
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'folga-curto-')));
+  const programs = path.join(base, 'Programas da casa');
+  const app = path.join(programs, 'MeuApp');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(app, 'app.dll'), Buffer.alloc(4096));
+  fs.symlinkSync(programs, path.join(base, 'atalho'), 'junction');
+  const env = { ...process.env, ProgramFiles: programs };
+  const trashed = [];
+  const srv = await startServer({ port: 0, catalog: { env, devRoots: [], modelDirs: [] }, clean: { binInfo: async () => ({ nuke: false, maxBytes: null }), trash: async (l) => { trashed.push(...l); } } });
+  t.after(async () => { await srv.close(); fs.rmSync(base, { recursive: true, force: true }); });
+  const api = (p, o = {}) => request(srv.port, { ...o, path: p, headers: { 'X-Token': srv.token, 'Content-Type': 'application/json' } });
+  const short = execFileSync('powershell.exe', ['-NoProfile', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${programs}').ShortPath`], { encoding: 'utf8' }).trim();
+
+  for (const alias of new Set([path.join(base, 'atalho'), short])) {
+    const r = await api('/api/scan', { method: 'POST', body: { path: alias } });
+    assert.equal(r.json.root, programs);
+    await waitFor(async () => (await api('/api/scan/status')).json.state === 'done');
+    const kid = (await api('/api/tree?path=' + encodeURIComponent(r.json.root))).json.children[0];
+    assert.equal(kid.locked, true, alias);
+    assert.equal((await api('/api/clean', { method: 'POST', body: { items: [{ id: kid.id }] } })).status, 400);
+  }
+  if (short !== programs) assert.equal((await checkPath(path.join(short, 'MeuApp'), { allowedRoot: short, env })).reason, 'protected', 'a guarda também olha o nome de verdade');
+  else t.diagnostic('unidade sem nomes curtos: só o atalho foi testado');
+  assert.deepEqual(trashed, []);
 });

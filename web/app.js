@@ -74,10 +74,6 @@ const ctx = {
 };
 
 // ---------- destino e seleção ----------
-/** Para onde vai o que a pessoa limpa; a última escolha fica guardada. */
-ctx.destination = () => { try { return localStorage.getItem('folga.dest') === 'delete' ? 'delete' : 'trash'; } catch { return 'trash'; } };
-ctx.setDestination = (m) => { try { localStorage.setItem('folga.dest', m); } catch { /* sem localStorage */ } };
-
 /** Arquivo ou pasta do mapa, no formato dos itens de limpeza. */
 const picks = new Map();
 ctx.pick = (x) => {
@@ -99,18 +95,19 @@ mainEl.addEventListener('click', (e) => {
   if (e.shiftKey && lastCheck?.isConnected) {
     const all = [...mainEl.querySelectorAll('input.chk[data-item]')];
     const [from, to] = [all.indexOf(lastCheck), all.indexOf(c)].sort((x, y) => x - y);
-    for (const x of all.slice(from, to + 1)) { if (c.checked) selection.add(x.dataset.item, ctx.destination()); else selection.remove(x.dataset.item); }
+    for (const x of all.slice(from, to + 1)) { if (c.checked) selection.add(x.dataset.item); else selection.remove(x.dataset.item); }
     ctx.syncChecks();
   }
   lastCheck = c;
 });
+ctx.lockedToast = () => toast(t('pick.locked'));
 document.addEventListener('keydown', (e) => {
   if (app.inert || e.defaultPrevented && e.key !== 'Delete' || e.target.closest?.('input:not(.chk), select, textarea, pre')) return;
   if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
     const all = [...mainEl.querySelectorAll('input.chk[data-item]')];
-    if (!all.length) return;
+    if (!all.length && ctx.state.route !== 'map') return;
     e.preventDefault();
-    all.forEach((c) => selection.add(c.dataset.item, ctx.destination()));
+    all.forEach((c) => selection.add(c.dataset.item));
     ctx.syncChecks();
   } else if (e.key === 'Delete' && selection.size) { e.preventDefault(); ctx.openModal(document.activeElement); }
 });
@@ -310,8 +307,10 @@ ctx.syncScan = async () => {
 // ---------- varredura ----------
 ctx.startScan = async (path, { admin = false } = {}) => {
   const prev = { scan: ctx.state.scan, mapPath: ctx.state.mapPath };
+  let root = path;
   try {
     const r = await api.scan(path, { admin });
+    root = r.root || path; // o nome de verdade da pasta
     // a leitura que já andava continua a mesma, só mais rápida
     if (r.boost) { ctx.state.scan.admin = true; ctx.render(); return null; }
   } catch (e) {
@@ -319,7 +318,7 @@ ctx.startScan = async (path, { admin = false } = {}) => {
     toast(msg);
     return msg;
   }
-  ctx.state.scan = { status: 'running', path, rootPath: path, progress: null, partial: false, unreadable: 0, error: null, admin, prev: admin ? prev : null };
+  ctx.state.scan = { status: 'running', path: root, rootPath: root, progress: null, partial: false, unreadable: 0, error: null, admin, prev: admin ? prev : null };
   if (!admin) ctx.state.mapPath = null;
   ctx.navigate('#/map');
   return null;
@@ -372,6 +371,8 @@ ctx.startClean = async (items) => {
     const inPlace = ['map', 'large'].includes(ctx.state.route);
     const job = { jobId: r.jobId, plan: r.plan, meta, status: new Map(), result: null, binEmptied: 0, inPlace, from: inPlace ? '#/' + ctx.state.route : null };
     ctx.state.job = job;
+    selection.clear(); // já está sendo limpo: não sobra nada marcado
+    ctx.syncChecks();
     if (!inPlace) { ctx.navigate('#/clean'); return; }
     // no mapa a pessoa continua onde está; a tela de resultado só abre se algo falhar
     toast(t('clean.running'), true);
@@ -408,12 +409,12 @@ function onEvent(name, d) {
   if (name === 'scan-boost') { s.admin = false; toast(t(d.declined ? 'scan.boostDeclined' : 'scan.boostFailed')); if (ctx.state.route === 'map') ctx.render(); return; }
   if (name === 'clean-done' && ctx.state.job?.inPlace && ctx.state.job.jobId === d.jobId) { finish(ctx, ctx.state.job); return; }
   if (name === 'scan-progress') s.progress = d;
-  if (name === 'scan-done' && (d.declined || (d.failed && s.admin))) {
+  if (name === 'scan-done' && (d.declined || d.cancelled || (d.failed && s.admin))) {
     // UAC recusado ou leitura elevada que falhou: volta ao que havia antes
     const prev = s.prev;
     ctx.state.scan = prev?.scan || { status: 'idle', path: null, rootPath: null, progress: null, partial: false, unreadable: 0, error: null, admin: false };
     ctx.state.mapPath = prev?.mapPath || null;
-    toast(t(d.declined ? 'scan.adminDeclined' : 'scan.adminFailed')); // o toast já é role=status
+    toast(t(d.declined ? 'scan.adminDeclined' : d.cancelled ? 'scan.cancelled' : 'scan.adminFailed')); // o toast já é role=status
     if (ctx.state.route === 'map') ctx.render();
   } else if (name === 'scan-done') {
     s.admin = !!d.admin; s.prev = null; s.status = 'done'; s.partial = !!d.partial; s.unreadable = d.unreadable || 0; s.progress = d; s.stale = d.stale || null;

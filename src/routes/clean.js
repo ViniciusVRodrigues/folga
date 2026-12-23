@@ -5,6 +5,7 @@ import { knownLocations } from '../platform/index.js';
 import { makeDeps, runJob } from '../clean/job.js';
 import { buildAdminScript } from '../clean/admin.js';
 import { wouldBePermanent } from '../clean/bin.js';
+import { isInside } from '../clean/guard.js';
 import { pruneTree } from '../clean/picks.js';
 import { pathKey, toLongPath } from '../scan/walk.js';
 
@@ -61,8 +62,11 @@ export function register(router, ctx) {
       if (!['trash', 'trash-contents', 'command', 'admin-contents', 'admin-task'].includes(e.method)) throw new HttpError(400, 'BAD_REQUEST', `O item ${w.id} não tem limpeza.`);
       if (w.mode === 'delete' && !e.regenerable) throw new HttpError(400, 'BAD_REQUEST', `O item ${w.id} não pode ser apagado de vez.`);
     }
+    // o que já está dentro de uma pasta também pedida sai junto com ela
+    const dirs = wanted.map((w) => map.get(w.id)).filter((e) => e.pick).map((e) => e.paths[0]);
     // normais primeiro, admin depois
-    const plan = wanted.map((w) => ({ ...w, entry: map.get(w.id) }));
+    const plan = wanted.map((w) => ({ ...w, entry: map.get(w.id) }))
+      .filter(({ entry: e }) => !e.pick || !dirs.some((d) => pathKey(d) !== pathKey(e.paths[0]) && isInside(e.paths[0], d)));
     const binCache = new Map();
     const planOut = [];
     for (const p of plan) {

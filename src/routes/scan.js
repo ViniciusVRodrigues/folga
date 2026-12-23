@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError, reply } from '../router.js';
+import { realNative } from '../clean/guard.js';
 import { scanTree, pathKey } from '../scan/walk.js';
 import * as platform from '../platform/index.js';
 
@@ -93,7 +94,8 @@ export function register(router, ctx) {
     let st;
     try { st = await fs.promises.stat(p); } catch { throw new HttpError(400, 'BAD_REQUEST', 'Caminho não existe'); }
     if (!st.isDirectory()) throw new HttpError(400, 'BAD_REQUEST', 'Caminho não é uma pasta');
-    const root = path.resolve(p);
+    // o nome de verdade: um nome curto (PROGRA~1) ou um link esconderia que o lugar é protegido
+    const root = await realNative(path.resolve(p)).catch(() => path.resolve(p));
     const table = admin && DRIVE.test(root) && ctx.index?.refreshElevated; // unidade inteira: pela tabela do NTFS
     if (table && state.scan?.running && !state.scan.admin && !state.scan.boost && pathKey(state.scan.root) === pathKey(root)) {
       // a leitura comum já anda: a rápida termina por ela; recusada a permissão, a comum segue
@@ -140,10 +142,10 @@ export function register(router, ctx) {
     }).catch(() => {
       scan.running = false;
       scan.failed = true;
-      if (admin) { restore({ failed: true }); return; }
+      if (admin) { restore(controller.signal.aborted ? { cancelled: true } : { failed: true }); return; }
       events.broadcast('scan-done', summary(scanId, null, { partial: true, failed: true }));
     });
-    return reply(202, { scanId });
+    return reply(202, { scanId, root });
   });
 
   router.get('/api/scan/status', async () => {

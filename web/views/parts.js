@@ -72,7 +72,7 @@ export function checkbox(ctx, item) {
   const input = h('input', {
     type: 'checkbox', id, class: 'chk', checked: ctx.selection.has(item.id),
     'data-item': item.id,
-    onchange: (e) => { if (e.target.checked) ctx.selection.add(item.id, ctx.destination()); else ctx.selection.remove(item.id); ctx.updateSelBar(); },
+    onchange: (e) => { if (e.target.checked) ctx.selection.add(item.id); else ctx.selection.remove(item.id); ctx.updateSelBar(); },
   });
   return h('label', { class: 'chk-wrap', for: id }, input, h('span', { class: 'sr' }, t('item.select', { name: item.name })));
 }
@@ -85,7 +85,7 @@ export function fileMenu(ctx, e, item, origin) {
     { label: t('item.openExplorer'), icon: 'folder', onclick: () => ctx.openItem(item, 'explorer') },
     { label: t('item.copyPath'), icon: 'copy', onclick: () => ctx.copyText(item.paths[0]) },
     { label: chosen ? t('pick.deleteMany', { n: ctx.selection.size }) : t('pick.delete'), icon: 'trash', danger: true, disabled: item.action === 'locked', why: item.action === 'locked' ? t('pick.locked') : null, onclick: () => {
-      if (!ctx.selection.has(item.id)) { ctx.selection.clear(); ctx.selection.add(item.id, ctx.destination()); ctx.syncChecks(); }
+      if (!ctx.selection.has(item.id)) { ctx.selection.clear(); ctx.selection.add(item.id); ctx.syncChecks(); }
       ctx.openModal(origin);
     } },
   ], origin);
