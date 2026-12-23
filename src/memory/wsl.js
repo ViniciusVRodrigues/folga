@@ -26,7 +26,7 @@ export function parseWslConfig(text) {
 }
 
 /** Memória em uso dentro da VM, por uma distribuição que já está rodando (nunca liga uma parada). */
-async function usedInside(exec) {
+export async function usedInside(exec) {
   const opts = { timeout: 8000, env: { ...process.env, WSL_UTF8: '1' } };
   const list = (await exec('wsl.exe', ['--list', '--running', '--quiet'], opts)).stdout.replace(/\0/g, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!list.length) return null;
@@ -39,7 +39,7 @@ async function usedInside(exec) {
 
 const readText = (f) => fs.promises.readFile(f, 'utf8').catch(() => null);
 
-export async function readWsl(snapshot, { env = process.env, exec = run } = {}) {
+export async function readWsl(snapshot, { env = process.env, exec = run, wslUsed = usedInside } = {}) {
   const L = knownLocations(env);
   const [cfgText, ...dockerTexts] = await Promise.all([
     readText(path.join(L.home, '.wslconfig')),
@@ -59,7 +59,7 @@ export async function readWsl(snapshot, { env = process.env, exec = run } = {}) 
     if (mib > 0) { source = 'docker'; ceiling = mib * 1024 ** 2; }
   } else if (cfg.memory) { source = 'wslconfig'; ceiling = cfg.memory; }
 
-  const used = running && !hyperV ? await usedInside(exec).catch(() => null) : null;
+  const used = running && !hyperV ? await wslUsed(exec).catch(() => null) : null;
   return {
     installed: running || !!docker || cfgText !== null, running, usesDocker: !!docker, engine: hyperV ? 'hyper-v' : 'wsl',
     ceiling, ceilingSource: source, used, held: vms.reduce((s, p) => s + p.commit, 0),

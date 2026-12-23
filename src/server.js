@@ -53,13 +53,14 @@ async function serveStatic(req, res, url, webRoot) {
   }
 }
 
-export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFAULT_WEB_ROOT, token, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf, closeFast } = {}) {
+export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFAULT_WEB_ROOT, token, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf, windowsSize, closeFast } = {}) {
   token = token || crypto.randomBytes(32).toString('hex');
   const events = createEvents();
   const state = { scan: null, seq: 0 };
   const router = createRouter();
-  const ctx = { events, state, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf };
-  ctx.warm = [];
+  const ctx = { events, state, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf, windowsSize };
+  ctx.warm = []; // o que a primeira tela mostra
+  ctx.warmNext = []; // o resto, para não disputar o disco com ela
   for (const register of registrars) register(router, ctx);
   router.get('/api/events', ({ req, res }) => { events.add(req, res); });
 
@@ -101,7 +102,9 @@ export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFA
     events,
     state,
     /** Deixa prontas, por trás, as telas que a pessoa vai abrir. */
-    warm: () => Promise.all(ctx.warm.map((f) => f().catch(() => {}))).then(() => {}),
+    async warm() {
+      for (const group of [ctx.warm, ctx.warmNext]) await Promise.all(group.map((f) => f().catch(() => {})));
+    },
     close() {
       state.scan?.controller.abort();
       events.closeAll();

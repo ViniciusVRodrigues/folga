@@ -27,7 +27,7 @@ npm start
 ```
 O navegador abre sozinho em `http://127.0.0.1:<porta>`. Para escolher a porta: `npm start -- --port 4711`. Para não abrir o navegador: `--no-open`.
 
-**Atualiza sozinho.** Clonado com o git, o folga busca a versão nova da `main` ao abrir e antes de cada limpeza automática. Se você mudou algo na pasta ou está em outra branch, ele não mexe em nada. Se a versão nova não abrir, volta à anterior. Para pular: `--sem-atualizar`.
+**Atualiza sozinho.** Clonado com o git, o folga busca a versão nova da `main` antes de cada limpeza automática e também depois de abrir; neste caso, ela entra na próxima abertura. Se você mudou algo na pasta ou está em outra branch, ele não mexe em nada. Se a versão nova não abrir, volta à anterior. Para pular: `--sem-atualizar`.
 
 **Lê o disco inteiro uma vez.** Depois disso, o folga usa o diário de mudanças do Windows para reler só as pastas que mudaram. O índice fica em `%LOCALAPPDATA%\folga\cache` e não sai do seu PC; pode apagar, ele se refaz.
 

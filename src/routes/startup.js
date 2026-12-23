@@ -14,7 +14,7 @@ export function register(router, ctx) {
     mine.data.catch(() => { if (last === mine) last = null; });
     return mine.data;
   };
-  if (ctx.index) ctx.warm.push(list);
+  if (ctx.index) ctx.warmNext.push(list);
 
   router.get('/api/startup', ({ query }) => (ctx.index && last && query.fresh !== '1' && Date.now() - last.at < KEEP ? last.data : list()));
 

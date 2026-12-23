@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { updateSelf } from '../src/update.js';
+import { updateSelf, lookForUpdate, updateWaiting } from '../src/update.js';
 
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
 
@@ -96,4 +96,21 @@ test('--conferir acusa defeito também no próprio atualizador, e o app abre mes
   fs.mkdirSync(path.join(dir, 'folga'));
   fs.writeFileSync(path.join(dir, 'folga', 'auto.json'), '{"raizes": "errada"}'); // para antes de limpar
   assert.match(folga(['auto']).stderr, /configuração inválida/);
+});
+
+test('ao abrir não usa a rede: a versão buscada na vez anterior entra na próxima', async (t) => {
+  const s = setup(t);
+  assert.equal(await lookForUpdate({ root: s.app }), false);
+  assert.equal(updateWaiting({ root: s.app }), false);
+  s.publish('// v2\n');
+  assert.equal(await lookForUpdate({ root: s.app }), true);
+  assert.equal(s.code(), '// v1', 'com o programa aberto nada muda');
+  assert.equal(updateWaiting({ root: s.app }), true);
+  fs.writeFileSync(path.join(s.app, 'bin', 'folga.js'), '// meu\n');
+  assert.equal(await lookForUpdate({ root: s.app }), false, 'com mudança local não promete versão nova');
+  git(s.app, 'checkout', '-q', '--', '.');
+  fs.renameSync(s.remote, s.remote + '.fora');
+  assert.equal((await updateSelf({ root: s.app, fetch: false })).updated, true);
+  assert.equal(s.code(), '// v2');
+  assert.equal(updateWaiting({ root: s.app }), false);
 });

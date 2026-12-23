@@ -5,11 +5,15 @@ Manter o folga na última versão sem a pessoa cuidar disso.
 
 ## Requirements
 ### Requirement: Atualiza sozinho sem perder nada
-Ao abrir e antes de cada `folga auto` com configuração, o app SHALL buscar a `main` do `origin` e avançar só por fast-forward, e só numa pasta clonada, na branch `main` e sem mudanças locais. Sem rede ou fora dessas condições, SHALL seguir com a versão que tem. `--sem-atualizar` SHALL pular a atualização.
+Antes de cada `folga auto` com configuração e depois de abrir a tela, o app SHALL buscar a `main` do `origin`. A versão buscada com a tela aberta SHALL entrar na próxima abertura, que SHALL NOT esperar a rede. O app SHALL avançar só por fast-forward, e só numa pasta clonada, na branch `main` e sem mudanças locais. Sem rede ou fora dessas condições, SHALL seguir com a versão que tem. `--sem-atualizar` SHALL pular a atualização.
 
 #### Scenario: Versão nova
 - **WHEN** a `main` tem uma versão nova e a pasta está intacta
 - **THEN** o app avança e roda o mesmo comando já nela
+
+#### Scenario: Abrir a tela
+- **WHEN** a `main` mudou enquanto o app estava aberto
+- **THEN** nada muda até fechar, e a próxima abertura já é na versão nova, mesmo sem rede
 
 #### Scenario: Mudança local
 - **WHEN** há mudança ou commit local, outra branch ou um worktree
