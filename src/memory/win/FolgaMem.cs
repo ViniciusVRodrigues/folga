@@ -59,6 +59,17 @@ public static class FolgaMem {
     }
   }
 
+  // Nome amigável por programa: vem do arquivo do executável, que não muda enquanto ele roda.
+  static readonly Dictionary<string, string> described = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+  static string Describe(string exe) {
+    string d;
+    if (exe == null) return null;
+    if (described.TryGetValue(exe, out d)) return d;
+    try { d = FileVersionInfo.GetVersionInfo(exe).FileDescription; } catch { }
+    return described[exe] = d;
+  }
+
   static void Read(string runtimes) {
     PerfInfo pi;
     if (!GetPerformanceInfo(out pi, Marshal.SizeOf(typeof(PerfInfo)))) throw new InvalidOperationException("GetPerformanceInfo");
@@ -80,8 +91,7 @@ public static class FolgaMem {
     var top = new List<KeyValuePair<string, long>>(groups);
     top.Sort((a, b) => b.Value.CompareTo(a.Value));
     for (int i = 0; i < top.Count && i < 40; i++) {
-      string exe = ImagePath(sample[top[i].Key]), desc = null;
-      if (exe != null) try { desc = FileVersionInfo.GetVersionInfo(exe).FileDescription; } catch { }
+      string desc = Describe(ImagePath(sample[top[i].Key]));
       if (!string.IsNullOrEmpty(desc)) Line("D", Clean(top[i].Key), Clean(desc.Trim()));
     }
   }

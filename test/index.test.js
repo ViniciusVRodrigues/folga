@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createHost } from '../src/index/host.js';
 import { createIndex } from '../src/index/volume.js';
 import { walkJs } from '../src/scan/walk.js';
-import { createShelf } from '../src/index/index.js';
+import { createShelf, lastAnswer } from '../src/index/index.js';
 import { startServer } from '../src/server.js';
 
 const win = process.platform === 'win32';
@@ -144,4 +144,20 @@ test('mapa e limpeza respondem o mesmo com e sem o índice', { skip: !win, timeo
   const again = await until(async () => { const s = await open({ index, shelf }); const r = await api(s, '/api/cleanup'); if (r.categories) return [s, r]; await s.close(); return null; });
   t.after(() => again[0].close());
   assert.equal((await api(again[0], '/api/clean', { items: [{ id: a[0][0], mode: 'trash' }] })).error.code, 'STALE_ITEM');
+});
+
+test('resposta lenta: entrega a última e pergunta de novo por trás', async () => {
+  let clock = 0; let n = 0; let kept = null;
+  const get = lastAnswer(async () => ++n, { maxAge: 100, now: () => clock, load: () => null, save: (v) => { kept = v; } });
+  const settle = () => new Promise((r) => { setImmediate(r); });
+  assert.equal(await get(), 1);
+  assert.equal(await get(), 1);
+  await settle();
+  assert.equal(await get(), 2, 'a pergunta de trás atualizou');
+  await settle();
+  clock = 1000;
+  assert.equal(await get(), 4, 'velha demais: espera a nova');
+  get.forget();
+  assert.equal(kept, null);
+  assert.equal(await get(), 5, 'depois de limpar não repete o tamanho antigo');
 });

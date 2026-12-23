@@ -26,21 +26,10 @@ async function resolve(v, L) {
   return typeof v === 'function' ? v(L) : v;
 }
 
-// O Windows leva mais de 1 s para dizer o tamanho do cache dele: a resposta vale por 10 min ou até uma limpeza.
-const windowsSizes = new Map();
-export const forgetWindowsSizes = () => windowsSizes.clear();
-async function windowsSize(task, exec) {
-  const had = windowsSizes.get(task);
-  if (had && Date.now() - had.at < 10 * 60 * 1000) return had.size;
-  const size = await adminTaskSize(task, exec);
-  if (size !== null) windowsSizes.set(task, { at: Date.now(), size });
-  return size;
-}
-
-async function staticItem(def, L, exec, keep) {
+async function staticItem(def, L, exec, windowsSize) {
   if (def.adminTask && def.method === 'admin-task') {
     // sem pasta lida pelo app: o tamanho vem do próprio Windows (sem exec, como nos testes, não há medição)
-    const size = exec ? await (keep ? windowsSize : adminTaskSize)(def.adminTask, exec) : null;
+    const size = windowsSize ? await windowsSize() : exec ? await adminTaskSize(def.adminTask, exec) : null;
     return size ? [makeItem({ ...def, paths: [], roots: [], size })] : [];
   }
   const paths = (await resolve(def.paths, L)) || [];
@@ -53,7 +42,7 @@ async function staticItem(def, L, exec, keep) {
 
 /**
  * Mede o catálogo inteiro. Opções (todas injetáveis nos testes):
- * { env, devRoots, steamRoots, modelDirs, now, index, onProgress({category, done, total}), signal }
+ * { env, devRoots, steamRoots, modelDirs, now, index, windowsSize, onProgress({category, done, total}), signal }
  */
 export const runCatalog = (opts = {}) => diskIndex.run(opts.index || null, () => measureCatalog(opts));
 
@@ -70,7 +59,7 @@ async function measureCatalog(opts) {
   // Em máquina real o Windows informa o cache da Otimização de Entrega; com ambiente injetado só se `exec` vier junto.
   const exec = opts.exec || (opts.env ? null : run);
   const detectors = []; // { category, groups[], run }
-  for (const def of STATIC_DEFS) detectors.push({ category: def.category, groups: [def.group], run: () => staticItem(def, L, exec, !!opts.index) });
+  for (const def of STATIC_DEFS) detectors.push({ category: def.category, groups: [def.group], run: () => staticItem(def, L, exec, opts.windowsSize) });
   detectors.push({ category: 'browsers', groups: BROWSER_GROUPS, run: () => browserItems(L) });
   detectors.push({
     category: 'apps', groups: [ELECTRON_GROUP],

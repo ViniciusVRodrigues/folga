@@ -4,6 +4,10 @@ import path from 'node:path';
 import { createHost } from './host.js';
 import { createIndex } from './volume.js';
 import { readSnapshot, stopProcesses } from '../memory/snapshot.js';
+import { usedInside } from '../memory/wsl.js';
+import { adminTaskSize } from '../clean/admin.js';
+
+const MIN = 60 * 1000;
 
 /** Guarda um resultado em disco para a próxima abertura. Só para mostrar: nunca vira ordem de limpeza. */
 export function createShelf(dir) {
@@ -21,14 +25,46 @@ export function createShelf(dir) {
   };
 }
 
+/**
+ * Resposta lenta que muda pouco: entrega a última na hora e pergunta de novo por trás.
+ * Acima de `maxAge` a resposta guardada não serve, e quem pediu espera.
+ */
+export function lastAnswer(ask, { maxAge, load, save, now = Date.now } = {}) {
+  let last = load?.() || null;
+  let asking = null;
+  let turn = 0;
+  const again = (...args) => {
+    const mine = turn;
+    asking ||= ask(...args).then((value) => {
+      if (value !== null && mine === turn) { last = { at: now(), value }; save?.(last); }
+      return value;
+    }).finally(() => { asking = null; });
+    return asking;
+  };
+  const get = (...args) => {
+    const asked = again(...args);
+    if (!last || now() - last.at > maxAge) return asked;
+    asked.catch(() => {});
+    return Promise.resolve(last.value);
+  };
+  /** O que está guardado deixou de valer (a pessoa acabou de limpar). */
+  get.forget = () => { turn++; last = null; asking = null; save?.(null); };
+  return get;
+}
+
 /** Opções para o startServer no Windows; vazio nos outros sistemas. */
 export function fastParts({ dir } = {}) {
   if (process.platform !== 'win32') return {};
   const host = createHost({ dir });
+  const shelf = createShelf(host.dir);
   return {
     index: createIndex(host),
-    shelf: createShelf(host.dir),
-    memory: { snapshot: () => readSnapshot(host), stop: (list) => stopProcesses(list, host) },
+    shelf,
+    // o Windows leva mais de 1 s para dizer o tamanho do cache de entrega dele
+    windowsSize: lastAnswer(() => adminTaskSize('delivery-optimization'), {
+      maxAge: 24 * 60 * MIN, load: () => shelf.read('entrega'), save: (v) => shelf.write('entrega', v),
+    }),
+    memory: { snapshot: () => readSnapshot(host), stop: (list) => stopProcesses(list, host), wslUsed: lastAnswer(usedInside, { maxAge: 5 * MIN }) },
     closeFast: () => host.close(),
   };
 }

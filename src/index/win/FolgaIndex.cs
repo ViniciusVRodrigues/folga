@@ -23,7 +23,7 @@ public class FolgaIndex
     const uint ATTR_DIR = 0x10, ATTR_REPARSE = 0x400;
     const uint FSCTL_QUERY = 0x900f4, FSCTL_READ = 0x903ab;
     const uint REASON_HARDLINK = 0x10000;
-    const int BUF = 256 * 1024, VERSION = 1, TOP = 50;
+    const int BUF = 256 * 1024, VERSION = 2, TOP = 50;
     const long BIG = 100L * 1024 * 1024;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -632,12 +632,18 @@ public class FolgaIndex
         using (var w = new BinaryWriter(new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20), new UTF8Encoding(false)))
         {
             w.Write(VERSION); w.Write(Root); w.Write(journalId); w.Write(nextUsn); w.Write(builtAt); w.Write(m);
+            // coluna por coluna: na abertura cada uma volta com uma cópia só, sem montar linha por linha
+            foreach (var col in new Array[] { frn, mtime, size, alloc, newest, files, flag }) Column(w, col, map, m);
+            var up = new int[n]; var ids = new int[n];
+            var table = new List<string>(); var known = new Dictionary<string, int>();
             for (int i = 0; i < n; i++)
             {
-                if (map[i] < 0) continue;
-                w.Write(frn[i]); w.Write(i == 0 ? -1 : map[parent[i]]); w.Write(mtime[i]); w.Write(size[i]); w.Write(alloc[i]); w.Write(newest[i]); w.Write(files[i]); w.Write(flag[i]);
-                WriteName(w, name[i]);
+                up[i] = i == 0 || map[i] < 0 ? -1 : map[parent[i]];
+                if (map[i] >= 0 && !known.TryGetValue(name[i], out ids[i])) { known[name[i]] = ids[i] = table.Count; table.Add(name[i]); }
             }
+            Column(w, up, map, m); Column(w, ids, map, m);
+            w.Write(table.Count);
+            foreach (var nm in table) WriteName(w, nm);
             w.Write(special.Count);
             foreach (var f in special) { w.Write(map[f.Dir]); WriteName(w, f.Name); w.Write(f.Size); w.Write(f.Alloc); w.Write(f.Mtime); }
             int c = 0;
@@ -654,6 +660,21 @@ public class FolgaIndex
         if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
     }
 
+    /// As posições vivas de uma coluna, em bytes.
+    static void Column(BinaryWriter w, Array col, int[] map, int m)
+    {
+        int width = Buffer.ByteLength(col) / col.Length;
+        var o = new byte[m * width];
+        for (int i = 0; i < map.Length; )
+        {
+            if (map[i] < 0) { i++; continue; }
+            int from = i;
+            while (i < map.Length && map[i] >= 0) i++; // trecho sem buraco vai de uma vez
+            Buffer.BlockCopy(col, from * width, o, map[from] * width, (i - from) * width);
+        }
+        w.Write(o);
+    }
+
     // UTF-16 cru: nome do NTFS pode ter surrogate solto, que o UTF-8 não devolve igual
     static void WriteName(BinaryWriter w, string s) { w.Write((ushort)s.Length); w.Write(Encoding.Unicode.GetBytes(s)); }
 
@@ -664,7 +685,7 @@ public class FolgaIndex
         public Bytes(byte[] data) { b = data; }
         public int I() { p += 4; return BitConverter.ToInt32(b, p - 4); }
         public long L() { p += 8; return BitConverter.ToInt64(b, p - 8); }
-        public byte B() { return b[p++]; }
+        public void Column(Array to, int count) { int l = count * (Buffer.ByteLength(to) / to.Length); Buffer.BlockCopy(b, p, to, 0, l); p += l; }
         public string Name() { int l = BitConverter.ToUInt16(b, p); p += 2 + l * 2; return Encoding.Unicode.GetString(b, p - l * 2, l * 2); }
         public string Ascii() { int l = b[p++]; p += l; return Encoding.UTF8.GetString(b, p - l, l); }
     }
@@ -679,15 +700,19 @@ public class FolgaIndex
             journalId = r.L(); nextUsn = r.L(); builtAt = r.L();
             int m = r.I();
             Reserve(Math.Max(1024, m + m / 32));
-            byFrn = new Dictionary<long, int>(m);
-            for (n = 0; n < m; n++)
+            foreach (var col in new Array[] { frn, mtime, size, alloc, newest, files, flag, parent }) r.Column(col, m);
+            var ids = new int[Math.Max(1, m)]; r.Column(ids, m);
+            var table = new string[r.I()];
+            for (int i = 0; i < table.Length; i++) table[i] = r.Name();
+            for (int i = 0; i < m; i++)
             {
-                int i = n;
-                frn[i] = r.L(); parent[i] = r.I(); mtime[i] = r.L(); size[i] = r.L(); alloc[i] = r.L(); newest[i] = r.L(); files[i] = r.I(); flag[i] = r.B();
-                name[i] = Same(r.Name());
+                name[i] = table[ids[i]];
                 if (parent[i] >= i || (i > 0 && parent[i] < 0)) return false;
-                byFrn[frn[i]] = i;
             }
+            n = m;
+            var find = new Dictionary<long, int>(m); var keys = frn;
+            var t = new Thread(delegate() { for (int i = 0; i < m; i++) find[keys[i]] = i; });
+            t.Start();
             for (int c = r.I(); c > 0; c--)
             {
                 var f = new FileRec { Dir = r.I(), Name = r.Name() };
@@ -703,8 +728,9 @@ public class FolgaIndex
             }
             if (r.I() != VERSION || n == 0) return false;
             r = null;
-            names = new Dictionary<string, string>(); // só serve para juntar os repetidos de uma leitura
             Totals();
+            t.Join();
+            byFrn = find;
             return true;
         }
         catch { return false; } // cortado ou estragado: lê o disco de novo

@@ -25,6 +25,7 @@ export function register(router, ctx) {
     cl.running = freshIndex().then((index) => runCatalog({
       ...opts,
       index,
+      windowsSize: ctx.windowsSize,
       onProgress: (p) => { cl.progress = p; events.broadcast('cleanup-progress', p); },
     })).then((result) => {
       cl.result = result;
