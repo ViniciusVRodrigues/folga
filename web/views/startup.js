@@ -138,7 +138,7 @@ export function renderStartup(ctx, param) {
     const title = h('h2', null, t(GROUP[advice]));
     // Recolhido só entre os ligados: o que recomendamos deixar não precisa de atenção.
     const folded = filter === 'on' && (advice === 'keep' || advice === 'security');
-    return h('section', { class: 'group', 'data-group': advice }, folded ? h('details', { class: 'st-fold' }, h('summary', null, title), list) : [title, list]);
+    return h('section', { class: 'group', 'data-group': advice }, folded ? h('details', { class: 'st-fold' }, h('summary', null, icon('next'), title), list) : [title, list]);
   }
 
   function paint() {

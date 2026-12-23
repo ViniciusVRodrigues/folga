@@ -286,4 +286,6 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 .st-main { display: grid; gap: 2px; max-width: 70ch; overflow-wrap: anywhere; }
 .st-hint { margin-bottom: 8px; }
 .group summary > h2 { margin: 0; color: var(--text); }
+.st-fold > summary { gap: 8px; }
+.st-fold[open] > summary > .icon { transform: rotate(90deg); }
 @media (max-width: 720px) { .st-row { grid-template-columns: minmax(0, 1fr) auto; } .st-main { grid-column: 1 / -1; } .st-row > .num { grid-column: 1; text-align: left; } .st-row > .btn { grid-column: 2; } }
