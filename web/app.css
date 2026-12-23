@@ -319,5 +319,5 @@ details > summary { cursor: pointer; min-height: 44px; display: flex; align-item
 .health-row + .health-row { border-top: 1px solid var(--border); }
 .health-row > .path { grid-row: 2; }
 .health-row > .small.num { grid-column: 2; }
-.health-row .chip { margin-left: 8px; font-weight: 400; }
+.health-row .chip { margin-left: 4px; font-weight: 400; }
 @media (forced-colors: active) { .chart-line { stroke: CanvasText; } .chart-dot { fill: CanvasText; } }

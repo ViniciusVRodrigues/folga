@@ -142,7 +142,7 @@ export function renderHealth(ctx, param) {
       pick('health-to', 'health.to', g.to, (x) => x <= g.from, (v) => load({ from: g.from, to: v }))));
     if (!g.items.length) return say('health.noGrowth');
     sec.append(h('ul', { class: 'mem-servers' }, g.items.map((i) => h('li', { class: 'health-row' },
-      h('h3', { class: 'item-name' }, baseName(i.path), i.before === null ? h('span', { class: 'chip' }, t('health.new')) : null),
+      h('h3', { class: 'item-name' }, baseName(i.path) + ' ', i.before === null ? h('span', { class: 'chip' }, t('health.new')) : null),
       h('span', { class: 'num strong' }, '+' + formatBytes(i.delta)),
       h('code', { class: 'path' }, parentOf(i.path)),
       h('span', { class: 'num small muted' }, t('health.nowSize', { size: formatBytes(i.after) }))))));
