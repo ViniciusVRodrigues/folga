@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: Tela Memória
-A UI SHALL ter a tela Memória, na ordem: números, programas, servidores abertos e ajustes. Acima de 85% do limite de commit SHALL haver um alerta. Os ajustes SHALL ter o selo "Só orientação" e nenhum botão além de copiar. Depois de atualizar ou encerrar, o foco SHALL ficar num controle da tela.
+A UI SHALL ter a tela Memória como item do menu, na ordem: números, programas e servidores abertos, ajustes do Windows. A partir de 85% do limite de commit SHALL haver um alerta. Os ajustes SHALL dizer que o Folga não os altera e não ter outro botão além de copiar. Depois de atualizar ou encerrar, o foco SHALL ficar num controle da tela.
 
-#### Scenario: Barra inferior com mais telas
-- **WHEN** o app é aberto a 390 px
-- **THEN** os itens da barra seguem a largura do rótulo, com pelo menos 44 px, e o que não couber rola só dentro da barra
+#### Scenario: Lista longa
+- **WHEN** há mais de seis programas ou servidores
+- **THEN** a tela mostra os seis primeiros e um botão que mostra o resto
 
 #### Scenario: Encerrar
 - **WHEN** a pessoa escolhe "Encerrar…"

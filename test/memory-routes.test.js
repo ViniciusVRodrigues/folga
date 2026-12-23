@@ -51,7 +51,7 @@ test('a leitura traz memória, commit por programa, WSL e pagefile, sem PID nem 
   const j = await get();
   assert.deepEqual(j.physical, { total: 32 * GB, available: 8 * GB, used: 24 * GB });
   assert.deepEqual(j.commit, { used: 40 * GB, limit: 48 * GB, peak: 45 * GB });
-  assert.deepEqual(j.programs.map((g) => [g.commit / GB, g.processes]), [[9, 1], [5, 2], [1, 1]]);
+  assert.deepEqual(j.programs.map((g) => g.commit / GB), [9, 5, 1]);
   assert.equal(j.programs[1].name, 'Google Chrome');
   assert.equal(j.system, 25 * GB);
   assert.equal(j.wsl.ceiling, 16 * GB);

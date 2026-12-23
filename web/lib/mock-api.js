@@ -193,10 +193,9 @@ function memoryFixture() {
   return {
     physical: { total: 32 * GB, available: 4 * GB, used: 28 * GB },
     commit: { used: 42 * GB, limit: 48 * GB, peak: 45 * GB },
-    programs: [['WSL e Docker (máquina virtual)', 14.2, 6.1, 1], ['Google Chrome', 7.4, 4.8, 46], ['Node.js', 6.3, 3.9, 14], ['Visual Studio Code', 2.9, 1.7, 18], ['Java', 2.1, 1.2, 2],
-      ['Antivírus do Windows', 1.2, 0.8, 1], ['Discord', 0.9, 0.5, 6], ['Spotify', 0.6, 0.3, 5], ['Explorador de Arquivos', 0.3, 0.2, 1]]
-      .map(([name, commit, workingSet, processes]) => ({ name, commit: commit * GB, workingSet: workingSet * GB, processes })),
-    others: { commit: 2.6 * GB, programs: 61 },
+    programs: [['WSL e Docker (máquina virtual)', 14.2], ['Google Chrome', 7.4], ['Node.js', 6.3], ['Visual Studio Code', 2.9], ['Java', 2.1], ['Antivírus do Windows', 1.2], ['Discord', 0.9], ['Spotify', 0.6], ['Explorador de Arquivos', 0.3]]
+      .map(([name, commit]) => ({ name, commit: commit * GB })),
+    others: 2.6 * GB,
     system: 3.5 * GB,
     servers: [
       server('sv1', 'Vite', 'C:\\code\\loja\\web', [5173], 74, 0, 1.4 * GB),

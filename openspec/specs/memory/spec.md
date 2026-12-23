@@ -4,11 +4,11 @@
 Mostrar o que segura a memória do PC, encerrar servidores de desenvolvimento esquecidos e orientar os ajustes do WSL, do Docker e da paginação.
 ## Requirements
 ### Requirement: Leitura da memória
-O app SHALL mostrar, no Windows, a memória física e o commit (usado, limite e pico) e os programas que mais seguram commit, somando os processos do mesmo programa. O que não é de nenhum programa listado SHALL aparecer separado. A leitura SHALL rodar sem elevação e só quando pedida.
+O app SHALL mostrar, no Windows, a memória física e o commit (usado e limite) e os programas que mais seguram commit, somando os processos do mesmo programa. O que não é de nenhum programa listado SHALL aparecer separado. A leitura SHALL rodar sem elevação e só quando pedida.
 
 #### Scenario: Programas agrupados
 - **WHEN** há vários processos do mesmo programa
-- **THEN** eles aparecem numa linha só, com a soma e a contagem
+- **THEN** eles aparecem numa linha só, com a soma
 
 #### Scenario: Leitura falha
 - **WHEN** a leitura falha depois de uma anterior ter dado certo
@@ -41,7 +41,7 @@ O app SHALL mostrar o teto configurado e de onde ele vem, o uso por dentro da m�
 - **THEN** a tela traz os passos e o texto do `.wslconfig` para copiar
 
 ### Requirement: Arquivo de paginação
-O app SHALL mostrar modo, tamanho, uso e pico do arquivo de paginação, com uma recomendação baseada no pico de commit. A mudança SHALL sair só como passos.
+O app SHALL mostrar modo, tamanho e uso do arquivo de paginação, com uma recomendação baseada no pico de commit. A mudança SHALL sair só como passos.
 
 #### Scenario: Pico perto do limite
 - **WHEN** o tamanho é fixo e o pico de commit passou de 90% do limite

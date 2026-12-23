@@ -6,7 +6,7 @@
 A linha de comando pode ter segredo: serve só para dar o tipo do servidor e nunca sai na resposta. Do ambiente do processo, o leitor só devolve se existe `CLAUDECODE` (sim ou não).
 
 ## API
-- `GET /api/memory` → `{ generatedAt, physical{total,used,available}, commit{used,limit,peak}, programs[{name,commit,workingSet,processes}], others{commit,programs}, system, servers[…], wsl{…}, pagefile{…} }`
+- `GET /api/memory` → `{ generatedAt, physical{total,used,available}, commit{used,limit,peak}, programs[{name,commit}], others, system, servers[…], wsl{…}, pagefile{…} }`
   - `servers[]`: `{ id, kind, folder, ports[], startedAt, connections, memory, canStop, lockReason, openedByClaude }`
   - `wsl`: `{ installed, running, usesDocker, engine, ceiling, ceilingSource: wslconfig|default|docker, used, held, hasConfig, reclaimOff, recommendation{level,suggested} }`; níveis `ok|lower|raise|full|set|off|unknown`
   - `pagefile`: `{ mode: auto|fixed|none, size, files[{path,size,used,peak}], recommendation{level,suggested} }`; níveis `ok|raise|lower|enable`

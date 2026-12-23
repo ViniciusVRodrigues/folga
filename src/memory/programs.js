@@ -12,15 +12,15 @@ export function groupPrograms({ processes, descriptions, commit }, max = 12) {
   let sum = 0;
   for (const p of processes.values()) {
     const name = ALIAS.find(([re]) => re.test(p.name))?.[1] || descriptions.get(p.name.toLowerCase()) || p.name.replace(/\.exe$/i, '');
-    const g = groups.get(name) || { name, commit: 0, workingSet: 0, processes: 0 };
-    g.commit += p.commit; g.workingSet += p.workingSet; g.processes++;
+    const g = groups.get(name) || { name, commit: 0 };
+    g.commit += p.commit;
     groups.set(name, g);
     sum += p.commit;
   }
   const all = [...groups.values()].sort((a, b) => b.commit - a.commit);
   return {
     programs: all.slice(0, max),
-    others: all.slice(max).reduce((o, g) => ({ commit: o.commit + g.commit, programs: o.programs + 1 }), { commit: 0, programs: 0 }),
+    others: all.slice(max).reduce((s, g) => s + g.commit, 0),
     system: Math.max(0, commit.used - sum),
   };
 }
