@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Escolher no mapa
-Arquivos e pastas mostrados no mapa e em "Arquivos grandes" SHALL poder ser limpos pelo ID que o servidor lhes deu, e só para a Lixeira. Pastas do Windows, de programas, de outras contas, dados do próprio Windows na conta e qualquer pasta que contenha algo protegido SHALL vir com `locked: true`, sem checkbox, e a limpeza delas SHALL ser recusada.
+Arquivos e pastas mostrados no mapa e em "Arquivos grandes" SHALL poder ser limpos pelo ID que o servidor lhes deu, e só para a Lixeira. Pastas do Windows, de programas, de outras contas, dados do próprio Windows na conta, caminhos de rede (não têm Lixeira) e qualquer pasta que contenha algo protegido SHALL vir com `locked: true`, sem checkbox, e a limpeza delas SHALL ser recusada.
 
 #### Scenario: Apagar pelo mapa
 - **WHEN** a pessoa marca uma pasta no mapa e confirma
@@ -12,6 +12,10 @@ Arquivos e pastas mostrados no mapa e em "Arquivos grandes" SHALL poder ser limp
 #### Scenario: Apagar de vez
 - **WHEN** o corpo pede `mode: "delete"` para um arquivo do mapa
 - **THEN** a resposta é 400
+
+#### Scenario: Outro nome para a mesma pasta
+- **WHEN** a varredura começa num nome curto (`PROGRA~1`), num atalho, num `subst` ou em `\\localhost\C$` que leva a uma pasta protegida
+- **THEN** o que há nela vem com `locked: true` e a limpeza é recusada
 
 #### Scenario: Pasta marcada com algo de dentro
 - **WHEN** uma pasta e um arquivo dentro dela estão marcados

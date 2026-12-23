@@ -76,14 +76,18 @@ test('nome curto ou atalho da pasta não esconde que ela é protegida', { skip: 
   const api = (p, o = {}) => request(srv.port, { ...o, path: p, headers: { 'X-Token': srv.token, 'Content-Type': 'application/json' } });
   const short = execFileSync('powershell.exe', ['-NoProfile', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${programs}').ShortPath`], { encoding: 'utf8' }).trim();
 
-  for (const alias of new Set([path.join(base, 'atalho'), short])) {
+  const share = '\\\\localhost\\' + programs.replace(':', '$');
+  for (const alias of new Set([path.join(base, 'atalho'), short, share])) {
     const r = await api('/api/scan', { method: 'POST', body: { path: alias } });
-    assert.equal(r.json.root, programs);
+    if (r.status === 400 && alias === share) { t.diagnostic('sem acesso ao compartilhamento C$'); continue; }
+    if (alias !== share) assert.equal(r.json.root, programs);
     await waitFor(async () => (await api('/api/scan/status')).json.state === 'done');
     const kid = (await api('/api/tree?path=' + encodeURIComponent(r.json.root))).json.children[0];
     assert.equal(kid.locked, true, alias);
     assert.equal((await api('/api/clean', { method: 'POST', body: { items: [{ id: kid.id }] } })).status, 400);
   }
+  assert.equal((await checkPath(path.join(share, 'MeuApp'), { allowedRoot: share, env })).ok, false);
+  assert.ok(pickReason('\\\\servidor\\fotos\\a.jpg', env), 'rede não tem Lixeira');
   if (short !== programs) assert.equal((await checkPath(path.join(short, 'MeuApp'), { allowedRoot: short, env })).reason, 'protected', 'a guarda também olha o nome de verdade');
   else t.diagnostic('unidade sem nomes curtos: só o atalho foi testado');
   assert.deepEqual(trashed, []);

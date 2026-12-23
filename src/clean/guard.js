@@ -31,6 +31,8 @@ export function protectedReason(p, { env, contents = false } = {}) {
   const a = low(abs);
   const parsed = path.parse(abs);
   if (a === parsed.root.toLowerCase()) return 'protected';
+  // rede não tem Lixeira, e \\localhost\C$ seria outro nome para as pastas protegidas
+  if (sep === '\\' && abs.startsWith('\\\\')) return 'protected';
   const parts = a.slice(parsed.root.length).split(sep).filter(Boolean);
   if (parts.some((s) => PROTECTED_NAMES.has(s))) return 'protected';
   for (let i = 0; i + 1 < parts.length; i++) if (parts[i] === 'temp' && parts[i + 1] === 'claude') return 'claude-temp';
