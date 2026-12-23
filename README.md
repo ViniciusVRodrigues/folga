@@ -98,6 +98,12 @@ Register-ScheduledTask -TaskName "folga auto" -Action $a -Trigger $t -Settings (
 ```
 Compactar o disco virtual do Docker/WSL pede administrador, e o folga nunca roda elevado: ele só avisa.
 
+## Memória
+A tela **Memória** mostra o que segura a memória do PC e o que dá para aliviar:
+- **Memória reservada (commit) e RAM**, com o limite e os programas que mais reservam.
+- **Servidores de desenvolvimento abertos** (Node, Vite, Java, Python e outros que escutam uma porta), com pasta, porta e há quanto tempo estão abertos. Você encerra um a um, com confirmação. Processos do sistema, do Claude, do Docker e do próprio folga nunca são oferecidos, e um servidor aberto por uma sessão do Claude ainda ativa aparece travado.
+- **WSL e Docker e arquivo de paginação:** teto, uso e recomendação, só como orientação. O folga mostra os passos e o texto para copiar, e nunca altera o `.wslconfig` nem a paginação.
+
 ## Testes
 ```bash
 npm test
