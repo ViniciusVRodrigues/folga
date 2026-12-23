@@ -8,6 +8,7 @@ import { run } from './clean/exec.js';
 import { ARTIFACTS, lastTouched } from './catalog/dev.js';
 import { claudeProjectDir, newestIn, scanLinks } from './auto/worktrees.js';
 import { POWERSHELL } from './scan/fast.js';
+import { createGitState, gitTop } from './git-state.js';
 
 const DAY = 86400000;
 /** Projeto mexido há menos que isto conta como em uso. */
@@ -15,14 +16,6 @@ export const RECENT_DAYS = 3;
 const low = (p) => path.resolve(p).toLowerCase();
 const mtime = async (p) => (await fs.promises.lstat(p).catch(() => null))?.mtimeMs || 0;
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-
-/** Repositório ou worktree que contém `p`: { top, linked } (`linked`: é worktree, o `.git` é um arquivo), ou null. */
-export function gitTop(p) {
-  for (let d = path.resolve(p); ; d = path.dirname(d)) {
-    try { return { top: d, linked: fs.lstatSync(path.join(d, '.git')).isFile() }; } catch { /* sobe */ }
-    if (path.dirname(d) === d) return null;
-  }
-}
 
 /** Pastas das sessões do Claude Code abertas agora (o processo dono ainda roda). */
 export function openSessions(dir = path.join(os.homedir(), '.claude', 'sessions')) {
@@ -82,18 +75,21 @@ function gitDirs(top) {
   try {
     if (fs.lstatSync(dot).isDirectory()) return { own: dot, common: dot };
     const own = path.resolve(top, /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dot, 'utf8'))[1].trim());
-    return { own, common: path.dirname(path.dirname(own)) };
+    // só worktree tem `commondir`; registro quebrado ou submódulo não aponta para outro repositório
+    return { own, common: path.resolve(own, fs.readFileSync(path.join(own, 'commondir'), 'utf8').trim()) };
   } catch { return null; }
 }
 
 /**
- * O que está em uso. `of(p)` devolve 'session' | 'process' | 'linked' | 'recent' | 'unknown' (não deu para conferir) | null.
+ * O que está em uso. `of(p)` devolve 'session' | 'process' | 'linked' | 'recent' | 'unknown' (não deu para conferir) |
+ * 'tracked' (tem arquivo versionado) | 'unsaved' (tem arquivo que o git não guarda nem ignora) | null.
  * `processes`: texto com as linhas de comando de tudo o que roda (null: não olha).
  */
 export function createUsage({ home = os.homedir(), now = Date.now(), processes = commandLines } = {}) {
   const claude = path.join(home, '.claude');
   const running = Promise.resolve(processes?.()).then((s) => (s || '').toLowerCase().replaceAll('/', '\\').replace(/\\{2,}/g, '\\'), () => null);
   const memo = new Map();
+  const gitState = createGitState();
   const once = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); };
 
   /** Links dos worktrees do mesmo repositório: um node_modules pode servir a vários. */
@@ -132,7 +128,9 @@ export function createUsage({ home = os.homedir(), now = Date.now(), processes =
     const isDir = (await fs.promises.lstat(p).catch(() => null))?.isDirectory();
     const tops = new Set([...(top ? [top.top] : []), ...(isDir && !project ? await once('u:' + low(p), () => topsUnder(p)) : [])]);
     for (const t of tops) if (await activity(t) > since) return 'recent';
-    return null;
+    if (!top && tops.size) return 'tracked'; // contém repositórios inteiros
+    const g2 = await gitState(p);
+    return g2 === 'tracked' || g2 === 'unsaved' ? g2 : g2 === 'error' ? 'unknown' : null;
   }
-  return { of: (p) => once('p:' + low(p), () => find(p)) };
+  return { gitState, of: (p) => once('p:' + low(p), () => find(p)) };
 }

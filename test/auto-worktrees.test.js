@@ -162,6 +162,19 @@ test('sessão aberta agora, mesmo sem transcrição recente: o worktree e o node
   assert.deepEqual([a, b, c].map((p) => fs.existsSync(path.join(p, 'node_modules', 'pkg', 'index.js'))), [true, false, true]);
 });
 
+test('pasta com nome de build, ignorada mas com arquivo versionado dentro, não é apagada', async () => {
+  const r = makeRepo('build-versionado');
+  const a = r.add('a');
+  write(path.join(a, 'dist', 'icone.mjs'));
+  git(a, 'add', '-f', 'dist/icone.mjs');
+  git(a, 'commit', '-q', '-m', 'icone');
+  r.squashIntoMain('feat/a');
+  write(path.join(a, 'dist', 'saida.js'));
+  const w = find(await runWorktrees(opts({ roots: [r.base] })), a);
+  assert.ok(['versionado', 'ignorado-unico'].includes(w.reason), JSON.stringify(w));
+  assert.ok(fs.existsSync(path.join(a, 'dist', 'icone.mjs')));
+});
+
 test('arquivo ignorado que não se refaz (.env) impede a remoção e é listado', async () => {
   const r = makeRepo('env');
   const a = r.add('a');

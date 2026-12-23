@@ -187,7 +187,12 @@ async function runAll(job, plan, { events, deps, env, usage, settle }) {
       emit(it.id, 'running');
       try {
         // conferido de novo agora: a tela pode ter horas, e o cliente não decide por conta própria
-        const inUse = usage && (it.entry.project || it.entry.pick) ? await inUseOf(usage, it.entry) : null;
+        if (usage && it.entry.checked) {
+          // artefato que virou código, ou que deixou de se refazer, desde a medição
+          const saved = await usage.gitState(it.entry.paths[0]);
+          if (saved === 'tracked' || saved === 'error' || (saved === 'unsaved' && it.entry.regenerable)) { push(it.id, { status: 'failed', freed: 0, reason: 'versioned' }); return; }
+        }
+        const inUse = usage && (it.entry.checked || it.entry.pick) ? await inUseOf(usage, it.entry) : null;
         if (inUse && !it.confirmInUse) { push(it.id, { status: 'failed', freed: 0, reason: 'project-in-use', inUse }); return; }
         push(it.id, { ...await cleanItem(it.entry, it, deps, env, binCache), inUse });
       } catch {

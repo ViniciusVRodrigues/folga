@@ -7,6 +7,7 @@ import { removeTree } from '../clean/remove.js';
 import { measure } from '../catalog/util.js';
 import { run } from '../clean/exec.js';
 import { openSessions, sessionUses } from '../usage.js';
+import { createGitState } from '../git-state.js';
 
 const DAY = 86400000;
 const t0 = Date.now();
@@ -242,6 +243,10 @@ async function evaluate(wt, repo, ctx) {
     o.bytes = (await measure([o.path])).size;
     return stay('ignorado-unico', { ignorados: unicos.map((s) => s.replace(/\/+$/, '')) });
   }
+  // o nome diz que se refaz, mas quem decide é o git: com algo versionado dentro, fica
+  const gitState = createGitState();
+  const states = await Promise.all(o.refaziveis.map((rel) => gitState(path.join(o.path, rel))));
+  if (states.some((s) => s !== 'ignored')) return stay(states.includes('error') ? 'erro-git' : 'versionado');
   return Object.assign(o, { decision: 'candidato' });
 }
 

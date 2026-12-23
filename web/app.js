@@ -213,7 +213,7 @@ ctx.updateSelBar = () => {
 };
 
 ctx.openModal = async (origin) => {
-  const ids = selection.ids().filter((id) => { const i = ctx.index.get(id)?.item; return i && (i.project || i.pick); });
+  const ids = selection.ids().filter((id) => { const i = ctx.index.get(id)?.item; return i && (i.project || i.pick || i.inUse); });
   await ctx.checkInUse(ids, true);
   if (!app.inert) openCleanModal(ctx, origin);
 };

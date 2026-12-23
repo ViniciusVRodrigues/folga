@@ -51,7 +51,7 @@ export function register(router, ctx) {
     const items = {};
     await Promise.all(ids.map(async (id) => {
       const e = map.get(id);
-      if (!e || e.action === 'locked' || !(e.project || e.pick)) return;
+      if (!e || e.action === 'locked' || !(e.checked || e.pick)) return;
       const k = await inUseOf(usage, e);
       if (k) items[id] = k;
     }));

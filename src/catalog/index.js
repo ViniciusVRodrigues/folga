@@ -170,7 +170,7 @@ export function buildCleanupMap(items) {
   for (const it of items) {
     map.set(it.id, {
       paths: it.paths, roots: it.roots, method: it.method, command: it.command, adminTask: it.adminTask,
-      action: it.action, needsAdmin: it.needsAdmin, regenerable: it.regenerable, size: it.size, name: it.name, project: !!it.project,
+      action: it.action, needsAdmin: it.needsAdmin, regenerable: it.regenerable, size: it.size, name: it.name, checked: !!it.checked,
     });
   }
   return map;
