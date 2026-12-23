@@ -1,6 +1,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { startServer } from '../src/server.js';
 import { request } from './helpers.js';
 
@@ -100,4 +103,13 @@ test('SSE: /api/events exige ?t= e envia eventos', async () => {
     req.on('error', (e) => { if (e.code !== 'ECONNRESET') reject(e); });
   });
   assert.match(got, /data: \{"a":1\}/);
+});
+
+test('atualizar os arquivos com o programa aberto não troca a tela dele', async (t) => {
+  const web = fs.mkdtempSync(path.join(os.tmpdir(), 'folga-web-'));
+  fs.writeFileSync(path.join(web, 'index.html'), 'versão 1');
+  const s = await startServer({ port: 0, webRoot: web });
+  t.after(async () => { await s.close(); fs.rmSync(web, { recursive: true, force: true }); });
+  fs.writeFileSync(path.join(web, 'index.html'), 'versão 2');
+  assert.equal((await request(s.port, { path: '/' })).text, 'versão 1');
 });

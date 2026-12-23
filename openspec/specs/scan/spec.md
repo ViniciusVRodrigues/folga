@@ -61,7 +61,7 @@ No Windows, o app SHALL manter um índice por pasta da unidade do sistema e resp
 
 #### Scenario: Abrir de novo
 - **WHEN** o programa abre com um índice gravado
-- **THEN** o mapa aparece sem a pessoa pedir uma varredura
+- **THEN** o mapa aparece sem a pessoa pedir uma varredura, já com a leitura gravada e a data dela, e os números são trocados quando a atualização termina
 
 #### Scenario: Índice estragado
 - **WHEN** o arquivo do índice está cortado

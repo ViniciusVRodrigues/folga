@@ -69,20 +69,35 @@ test('índice acompanha o disco pelo diário e bate com a leitura completa', { s
   assert.equal((await ix.refresh(root, { mode: 'delta' })).state, 'ready');
   await same('depois de reabrir');
 
+  // ao abrir, a tela recebe já o que estava gravado; a atualização troca os números por trás
+  const old = await ix.tree(root);
+  await host.close();
+  write(at('mais um.bin'), 1234);
+  host = createHost({ dir });
+  ix = createIndex(host);
+  assert.equal((await ix.refresh(root, { mode: 'show', wait: false })).state, 'building');
+  assert.ok(ix.has(root));
+  assert.ok([old.size, old.size + 1234].includes((await ix.tree(root)).size), 'responde sem esperar');
+  assert.equal((await ix.refresh(root)).state, 'ready');
+  await same('depois de atualizar por trás');
+
   // ajudante que cai no meio do uso: o próximo pedido abre outro, já com o índice
   const before = await ix.tree(root);
   host.kill();
   assert.equal(ix.has(root), false);
   assert.deepEqual(await ix.tree(root), before);
+  await ix.refresh(root);
   await same('depois de o ajudante cair');
 
   // parado, o ajudante sai e devolve a memória; o próximo pedido o traz de volta
   await host.close();
-  host = createHost({ dir, idleMs: 100 });
+  host = createHost({ dir, idleMs: 1000 });
   ix = createIndex(host);
   await ix.refresh(root, { mode: 'delta' });
   while (ix.has(root)) await new Promise((r) => { setTimeout(r, 50); });
   write(at('enquanto parado.bin'), 777);
+  assert.ok(await ix.tree(root), 'o ajudante volta sozinho');
+  await ix.refresh(root);
   await same('depois de parado');
 
   // arquivo de índice estragado não derruba nada: lê de novo

@@ -22,7 +22,7 @@ export function createIndex(host, { system = (process.env.SystemDrive || 'C:') +
     epoch = host.epoch;
     const roots = [...ready.values()];
     ready.clear();
-    for (const r of roots) await refresh(r, { wait: false });
+    for (const r of roots) await refresh(r, { mode: 'show', wait: false });
   }
   const call = async (cmd, args, opts) => { await host.load('FolgaIndex', SOURCE); return host.call(cmd, args, opts); };
   const query = async (cmd, ...args) => { await reopen(); return call('query', [cmd, ...args]); };
@@ -38,7 +38,7 @@ export function createIndex(host, { system = (process.env.SystemDrive || 'C:') +
 
   /**
    * Deixa o índice da raiz em dia. `mode`: 'auto' lê tudo só se o diário do Windows não basta, 'full' lê tudo,
-   * 'delta' nunca lê tudo. `wait: false` não espera uma leitura completa.
+   * 'delta' nunca lê tudo, 'show' responde já com o índice gravado e o põe em dia por trás. `wait: false` não espera uma leitura completa.
    * Devolve { state: 'ready' | 'building' | 'stale' | 'cancelled', reread, full }.
    */
   async function refresh(root, { mode = 'auto', wait = true, signal, onProgress } = {}) {
