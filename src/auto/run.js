@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { loadConfig, defaultConfigPath } from './config.js';
 import { runWorktrees } from './worktrees.js';
@@ -164,8 +165,10 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
     const vhdx = path.join(L.localAppData, 'Docker', 'wsl', 'disk', 'docker_data.vhdx');
     const vhdxGB = gb(deps.vhdxBytes ?? sizeOf(vhdx));
     const ontem = freeYesterday(cfg.historico, now);
-    if (!fs.existsSync(cfg.historico)) fs.writeFileSync(cfg.historico, 'data,livre_gb,vhdx_docker_gb,temp_gb,modo\n');
-    fs.appendFileSync(cfg.historico, `${quando},${gb(livreDepois)},${vhdxGB},,${modo}\n`);
+    if (!fs.existsSync(cfg.historico)) fs.writeFileSync(cfg.historico, 'data,livre_gb,vhdx_docker_gb,temp_gb,modo,mem_livre_gb,mem_total_gb\n');
+    // a memória entra no fim: arquivo antigo, sem essas colunas, continua valendo
+    const mem = (deps.memory || (() => ({ free: os.freemem(), total: os.totalmem() })))();
+    fs.appendFileSync(cfg.historico, `${quando},${gb(livreDepois)},${vhdxGB},,${modo},${gb(mem.free)},${gb(mem.total)}\n`);
     fs.appendFileSync(path.join(cfg.dados, 'acoes.jsonl'), acoes.map((a) => JSON.stringify(a)).join('\n') + (acoes.length ? '\n' : ''));
 
     // avisos: só o que é decisão da pessoa

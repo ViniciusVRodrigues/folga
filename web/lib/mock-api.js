@@ -2,6 +2,7 @@
 // Fixtures tiradas do raio-x real do PC: C: com 953 GB e 16 GB livres.
 import { ApiError } from './api.js';
 import { createStartupMock } from './mock-startup.js';
+import { mockHealth } from './mock-health.js';
 
 export const MB = 1024 ** 2;
 export const GB = 1024 ** 3;
@@ -209,7 +210,7 @@ function memoryFixture() {
   };
 }
 
-export function createMockApi({ delay = 120, adminDeclined = false } = {}) {
+export function createMockApi({ delay = 120, adminDeclined = false, health } = {}) {
   const now = Date.now();
   const roots = { 'c:': finalize(buildTreeC(), null, now), 'd:': finalize(buildTreeD(), null, now) };
   let cleanup = buildCleanup(now);
@@ -388,6 +389,7 @@ export function createMockApi({ delay = 120, adminDeclined = false } = {}) {
       setTimeout(() => { job.status = 'done'; emit('clean-done', { jobId }); }, t + 200);
       return wait({ jobId, plan });
     },
+    async health(opts) { return wait(mockHealth(health, opts, now)); },
     async job(jobId) {
       const j = jobs.get(jobId);
       if (!j) throw new ApiError('NOT_FOUND', 'Trabalho desconhecido.', 404);

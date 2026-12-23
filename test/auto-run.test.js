@@ -80,14 +80,19 @@ test('sem "remover": simula, registra e não apaga nem avisa', async () => {
   const s = setup('simula');
   write(path.join(s.env.TEMP, 'velho.tmp'));
   old(path.join(s.env.TEMP, 'velho.tmp'), 10);
+  const antigo = '\uFEFFdata,livre_gb,vhdx_docker_gb,temp_gb,modo\n2026-01-01 10:00,50,0,,normal\n';
+  write(path.join(s.dados, 'historico.csv'), antigo);
   const calls = [];
-  const res = await runAuto({ configPath: s.configPath, env: s.env, now: Date.now() + 10 * DAY, deps: deps(10, calls) });
+  const res = await runAuto({ configPath: s.configPath, env: s.env, now: Date.now() + 10 * DAY, deps: { ...deps(10, calls), memory: () => ({ free: 8 * GB, total: 32 * GB }) } });
   assert.equal(res.remover, false);
   assert.equal(res.worktrees.find((w) => w.path === s.wt).decision, 'removeria');
   assert.ok(fs.existsSync(s.wt) && fs.existsSync(path.join(s.env.TEMP, 'velho.tmp')));
   assert.deepEqual(calls, []);
   const log = fs.readFileSync(path.join(s.dados, 'acoes.jsonl'), 'utf8');
   assert.match(log, /"resultado":"removeria"/);
+  const hist = fs.readFileSync(path.join(s.dados, 'historico.csv'), 'utf8');
+  assert.ok(hist.startsWith(antigo), 'histórico antigo não é reescrito');
+  assert.match(hist.slice(antigo.length), /^[^,]+,10,0,,critico,8,32\n$/, 'a memória entra no fim da linha');
   assert.ok(fs.readFileSync(res.relatorio, 'utf8').includes('simulação'));
 });
 

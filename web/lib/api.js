@@ -45,6 +45,7 @@ export function createApi(token) {
     open: (itemId, kind) => call('POST', '/api/open', { itemId, kind }),
     adminScript: (ids) => call('GET', '/api/admin-script?' + q({ items: ids.join(',') })),
     clean: (items) => call('POST', '/api/clean', { items }),
+    health: (opts = {}) => call('GET', '/api/health?' + q(opts)),
     job: (jobId) => call('GET', '/api/clean/' + encodeURIComponent(jobId)),
     startup: () => call('GET', '/api/startup'),
     startupSet: (id, enabled) => call('POST', '/api/startup/set', { id, enabled }),
