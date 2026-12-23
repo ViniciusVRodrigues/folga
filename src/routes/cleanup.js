@@ -6,6 +6,15 @@ export function register(router, ctx) {
   const { events, state } = ctx;
   state.cleanup = state.cleanup || { running: null, result: null, items: new Map(), generatedAt: null, progress: null, error: null };
   const cl = state.cleanup;
+  // Última medição, só para a tela não abrir vazia. `items` segue vazio: limpar exige medição desta execução.
+  const saved = ctx.shelf?.read('limpeza');
+  if (saved?.v === 1 && !cl.result) { cl.result = saved.result; cl.generatedAt = saved.result.generatedAt; }
+
+  /** O índice em dia, ou null (aí o catálogo lê pasta por pasta). */
+  async function freshIndex() {
+    if (!ctx.index) return null;
+    try { await ctx.index.refresh(ctx.index.system); return ctx.index; } catch { return null; }
+  }
 
   function startRefresh() {
     if (cl.running) return cl.running;
@@ -13,13 +22,15 @@ export function register(router, ctx) {
     let outcome = { ok: true };
     cl.error = null;
     cl.progress = null;
-    cl.running = runCatalog({
+    cl.running = freshIndex().then((index) => runCatalog({
       ...opts,
+      index,
       onProgress: (p) => { cl.progress = p; events.broadcast('cleanup-progress', p); },
-    }).then((result) => {
+    })).then((result) => {
       cl.result = result;
       cl.items = buildCleanupMap(result.items);
       cl.generatedAt = result.generatedAt;
+      ctx.shelf?.write('limpeza', { v: 1, result });
     }).catch((e) => { /* mantém o resultado anterior */
       cl.error = String(e?.message || e);
       outcome = { ok: false, error: cl.error };
@@ -29,6 +40,8 @@ export function register(router, ctx) {
     });
     return cl.running;
   }
+
+  if (ctx.index) ctx.warm.push(startRefresh);
 
   router.post('/api/cleanup/refresh', async () => {
     startRefresh();

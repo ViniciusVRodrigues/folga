@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { walkLite, measure, dynId, makeItem, lstatSafe, readdirSafe, pathKey } from './util.js';
+import { walkLite, measure, dynId, makeItem, lstatSafe, readdirSafe, pathKey, diskIndex } from './util.js';
 import { toLongPath } from '../scan/walk.js';
 
 const DAY = 86400000;
@@ -33,6 +33,9 @@ const SKIP_ALWAYS = new Set(['node_modules', '.git']);
 const DUMP_RE = /\.(hprof|dmp)$/i;
 const MODEL_RE = /\.(gguf|safetensors)$/i;
 const MODEL_MIN = 100 * 1024 ** 2;
+const NAMES = Object.keys(ARTIFACTS);
+const kindOf = (p) => (DUMP_RE.test(p) ? 'dump' : MODEL_RE.test(p) ? 'model' : null);
+const indexFor = (p) => { const ix = diskIndex.getStore(); return ix?.has(p) ? ix : null; };
 
 function hasMarker(names, markers) {
   return markers.some((m) => (m.startsWith('*') ? names.some((n) => n.toLowerCase().endsWith(m.slice(1))) : names.includes(m)));
@@ -41,6 +44,7 @@ function hasMarker(names, markers) {
 /** Data mais recente de um arquivo do projeto, fora dos artefatos (profundidade e quantidade limitadas). */
 export async function lastTouched(root, { maxDepth = 3, maxEntries = 600 } = {}) {
   let newest = 0;
+  const known = await indexFor(root)?.touched([root], { depth: maxDepth, names: NAMES }).catch(() => null);
   let budget = maxEntries;
   // Lê sem o limitador compartilhado: os passos aqui são sequenciais e ficariam
   // atrás de milhões de lstat da medição na fila FIFO (inanição).
@@ -60,7 +64,8 @@ export async function lastTouched(root, { maxDepth = 3, maxEntries = 600 } = {})
     }
     for (const s of subs) await go(s, depth + 1);
   }
-  await go(root, 1);
+  if (known?.[0]) newest = known[0];
+  else await go(root, 1);
   // atividade do git (commit, checkout) sem entrar na pasta inteira
   for (const f of ['index', 'HEAD']) {
     const st = await ls(path.join(root, '.git', f));
@@ -82,6 +87,21 @@ export async function scanDevRoots(roots, { maxDepth = 8 } = {}) {
     const k = pathKey(r);
     if (seenRoots.has(k)) continue;
     seenRoots.add(k);
+    // o índice aponta os candidatos; os marcadores do projeto são conferidos no disco
+    const hit = await indexFor(r)?.dev(r, { depth: maxDepth, names: NAMES }).catch(() => null);
+    if (hit) {
+      const entries = new Map();
+      for (const a of hit.artifacts) if (!entries.has(a.project)) entries.set(a.project, readdirSafe(a.project));
+      for (const a of hit.artifacts) {
+        const ents = await entries.get(a.project);
+        const self = ents?.find((e) => e.name === a.name);
+        if (!self?.isDirectory() || !hasMarker(ents.map((e) => e.name), ARTIFACTS[a.name].markers)) continue;
+        const p = path.join(a.project, a.name);
+        artifacts.set(pathKey(p), { ...a, path: p });
+      }
+      for (const p of hit.files) if (kindOf(p)) files.set(pathKey(p), { path: p, kind: kindOf(p) });
+      continue;
+    }
     await walkLite(r, {
       maxDepth,
       async onDir(dir, ents) {
@@ -176,6 +196,8 @@ export async function scanFiles(dirs, { maxDepth = 5 } = {}) {
   const files = new Map();
   for (const d of dirs) {
     try { await fs.promises.access(d); } catch { continue; }
+    const hit = await indexFor(d)?.dev(d, { depth: maxDepth, names: [], dirs: false }).catch(() => null);
+    if (hit) { for (const p of hit.files) if (kindOf(p)) files.set(pathKey(p), { path: p, kind: kindOf(p) }); continue; }
     await walkLite(d, {
       maxDepth,
       onDir(dir, ents) {

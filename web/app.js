@@ -336,6 +336,8 @@ ctx.drop = (meta) => { for (const id of meta.keys()) selection.remove(id); ctx.u
 // ---------- eventos do servidor ----------
 function onEvent(name, d) {
   const s = ctx.state.scan;
+  // o servidor leu o disco sozinho ao abrir: pega o estado inteiro de lá
+  if (name === 'scan-done' && s.status === 'idle') { ctx.syncScan(); return; }
   if (name === 'scan-progress') s.progress = d;
   if (name === 'scan-done' && (d.declined || (d.failed && s.admin))) {
     // UAC recusado ou leitura elevada que falhou: volta ao que havia antes

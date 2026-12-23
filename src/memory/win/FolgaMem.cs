@@ -49,6 +49,16 @@ public static class FolgaMem {
     return 0;
   }
 
+  /// O mesmo que Run, devolvendo o texto (para o ajudante residente).
+  public static string Capture(string[] args) {
+    if (IntPtr.Size != 8) throw new InvalidOperationException("x86");
+    using (o = new StringWriter()) {
+      if (args[0] == "stop") Stop(args); else Read(args[1]);
+      Line("E");
+      return o.ToString();
+    }
+  }
+
   static void Read(string runtimes) {
     PerfInfo pi;
     if (!GetPerformanceInfo(out pi, Marshal.SizeOf(typeof(PerfInfo)))) throw new InvalidOperationException("GetPerformanceInfo");

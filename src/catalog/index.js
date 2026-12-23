@@ -3,7 +3,7 @@ import path from 'node:path';
 import { knownLocations as realLocations } from '../platform/index.js';
 import { knownLocations as winLocations } from '../platform/win32.js';
 import { CATEGORIES, STATIC_DEFS } from './defs.js';
-import { measure, makeItem, isDir, pathKey, detectorSignal } from './util.js';
+import { measure, makeItem, isDir, pathKey, detectorSignal, diskIndex } from './util.js';
 import { scanDevRoots, projectItems, fileItems, scanFiles } from './dev.js';
 import { steamLibrariesOf, steamGames, steamShaderItem, downloadItems, vhdxItems } from './detectors.js';
 import { browserItems, BROWSER_GROUPS, electronAppItems, ELECTRON_GROUP } from './browsers.js';
@@ -42,9 +42,11 @@ async function staticItem(def, L, exec) {
 
 /**
  * Mede o catálogo inteiro. Opções (todas injetáveis nos testes):
- * { env, devRoots, steamRoots, modelDirs, now, onProgress({category, done, total}), signal }
+ * { env, devRoots, steamRoots, modelDirs, now, index, onProgress({category, done, total}), signal }
  */
-export async function runCatalog(opts = {}) {
+export const runCatalog = (opts = {}) => diskIndex.run(opts.index || null, () => measureCatalog(opts));
+
+async function measureCatalog(opts) {
   const env = opts.env || process.env;
   const L = (process.platform === 'win32' ? realLocations : winLocations)(env);
   const now = opts.now ?? Date.now();
