@@ -65,7 +65,7 @@ function running(ctx, root) {
 
 function done(ctx, root) {
   const scan = ctx.state.scan;
-  const cur = { path: ctx.state.mapPath || scan.rootPath, data: null, active: null, view: ctx.state.mapView || 'list' };
+  const cur = { path: ctx.state.mapPath || scan.rootPath, data: null, active: null };
   const body = h('div', { class: 'map-body' });
   const bar = h('div', { class: 'map-bar' });
   root.append(bar, body);
@@ -73,18 +73,22 @@ function done(ctx, root) {
   ctx.cleanups.push(() => { mounted = false; });
 
   let firstLoad = true;
-  async function load(path) {
+  async function load(path, fromHistory = false) {
     try {
       const data = await ctx.api.tree(path, LIMIT);
       if (!mounted) return;
       cur.data = data; cur.path = data.path; ctx.state.mapPath = data.path; cur.active = null;
+      if (firstLoad) history.replaceState({ mapPath: data.path }, '');
+      else if (!fromHistory) history.pushState({ mapPath: data.path }, '');
       draw();
       // depois de entrar ou subir (teclado ou clique), o foco vai para o item ativo da nova pasta
-      if (!firstLoad) (cur.view === 'map' ? body.querySelector('g.tile[tabindex="0"]') : body.querySelector('.row[tabindex="0"]'))?.focus({ preventScroll: true });
+      if (!firstLoad) body.querySelector('.row[tabindex="0"]')?.focus({ preventScroll: true });
       firstLoad = false;
     } catch (e) {
       if (!mounted) return;
       if (e.code === 'NO_SCAN') { scan.status = 'idle'; ctx.render(); return; }
+      // pasta de uma varredura anterior, vinda do histórico
+      if (e.code === 'NOT_FOUND' && path !== scan.rootPath) { load(scan.rootPath, true); return; }
       clear(body).append(h('p', { class: 'error', role: 'alert' }, e.message));
     }
   }
@@ -120,15 +124,6 @@ function done(ctx, root) {
     toolbar();
     clear(body);
     const total = d.size || 1;
-    const tabs = h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('map.viewTabs') },
-      tab('list', 'map.tabList'), tab('map', 'map.tabMap'));
-    function tab(id, key) {
-      return h('button', {
-        class: 'tab', type: 'button', role: 'tab', id: 'tab-' + id, 'aria-selected': String(cur.view === id), 'aria-controls': 'pane-' + id,
-        onclick: () => { cur.view = id; ctx.state.mapView = id; grid.dataset.view = id; tabs.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.id === 'tab-' + id))); layout(); },
-        onkeydown: (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); tabs.querySelector('#tab-' + (id === 'list' ? 'map' : 'list')).click(); tabs.querySelector('#tab-' + (id === 'list' ? 'map' : 'list')).focus(); } },
-      }, t(key));
-    }
     const entries = d.children;
     const rowEls = [];
     const list = h('ul', { class: 'tree-list', 'aria-label': t('map.listLabel') });
@@ -150,10 +145,10 @@ function done(ctx, root) {
     });
     if (d.more) list.append(h('li', { class: 'row-more muted' }, t('map.more', { n: d.more.count, size: formatBytes(d.more.size) })));
     if (!entries.length) list.append(h('li', { class: 'row-more muted' }, t('map.empty')));
-    const listPane = h('div', { class: 'list-pane', id: 'pane-list', role: 'tabpanel', 'aria-labelledby': 'tab-list' }, list);
-    const svgHost = h('div', { class: 'map-pane', id: 'pane-map', role: 'tabpanel', 'aria-labelledby': 'tab-map' });
-    const grid = h('div', { class: 'map-grid', 'data-view': cur.view }, listPane, svgHost);
-    body.append(tabs, grid);
+    const listPane = h('div', { class: 'list-pane' }, list);
+    const svgHost = h('div', { class: 'map-pane' });
+    const grid = h('div', { class: 'map-grid' }, listPane, svgHost);
+    body.append(grid);
 
     // --- sincronização lista <-> treemap ---
     let tileEls = [];
@@ -232,6 +227,10 @@ function done(ctx, root) {
     if (!entries.length) return;
     cur.active = cur.active || entries[0].path;
   }
+
+  const onPop = (e) => { if (e.state?.mapPath && e.state.mapPath !== cur.path) load(e.state.mapPath, true); };
+  window.addEventListener('popstate', onPop);
+  ctx.cleanups.push(() => window.removeEventListener('popstate', onPop));
 
   load(cur.path);
   return root;

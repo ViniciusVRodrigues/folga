@@ -13,7 +13,7 @@ export function renderCategory(ctx, id) {
     root.append(h('a', { class: 'btn', href: '#/summary' }, t('nav.summary')));
     return root;
   }
-  root.append(h('h1', { id: 'view-title', tabindex: '-1' }, cat.name), h('p', { class: 'muted num' }, t('category.total', { size: formatBytes(cat.size), n: cat.items.length })));
+  root.append(h('h1', { id: 'view-title', tabindex: '-1' }, cat.name), h('p', { class: 'muted' }, t('category.total', { size: formatBytes(cat.size), n: cat.items.length })));
   const safe = cat.items.filter((i) => i.risk === 'low' && i.action === 'clean' && !i.needsAdmin);
   if (safe.length && cat.id !== 'downloads') {
     root.append(h('p', null, h('button', {
@@ -62,7 +62,6 @@ function gamesTable(ctx, cat) {
       h('th', { scope: 'col' }, t('games.actions')))),
     h('tbody', null, rows.map((i) => h('tr', { 'data-item': i.id },
       h('th', { scope: 'row', class: 'game-name' }, i.name, h('div', { class: 'item-badges' }, riskBadge(i.risk)),
-        h('p', { class: 'small muted' }, h('strong', null, t('item.whatLabel') + ' '), i.whatItIs),
         h('p', { class: 'small muted' }, h('strong', null, t('item.afterLabel') + ' '), i.afterCleaning)),
       h('td', { class: 'num r' }, formatBytes(i.size)),
       h('td', null, i.game?.lastPlayed ? formatRelative(i.game.lastPlayed) : t('item.neverPlayedShort')),

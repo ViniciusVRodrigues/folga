@@ -7,7 +7,7 @@ import { measureFraction } from './lib/measure.js';
 import { measureText } from './views/parts.js';
 import { createSelection, indexItems, selectionTotals } from './lib/selection.js';
 import { createAnnouncer } from './lib/live.js';
-import { renderSummary, renderCleanupHome } from './views/summary.js';
+import { renderSummary } from './views/summary.js';
 import { renderMap } from './views/map.js';
 import { renderCategory } from './views/category.js';
 import { renderScan, renderLarge } from './views/scan.js';
@@ -65,7 +65,7 @@ const ctx = {
   state: {
     route: 'summary', param: null, cleanup: null, cleanupError: false, measure: null, drives: null, job: null,
     scan: { status: 'idle', path: null, rootPath: null, progress: null, partial: false, unreadable: 0, error: null, admin: false },
-    canElevate: false, mapPath: null, mapView: 'list',
+    canElevate: false, mapPath: null,
   },
   announce: (m) => announcer.announce(m),
 };
@@ -81,7 +81,7 @@ ctx.toast = toast;
 // ---------- roteamento ----------
 function parseRoute() {
   const [r, p] = (location.hash.replace(/^#\/?/, '') || 'summary').split('/');
-  const known = ['summary', 'cleanup', 'map', 'cat', 'large', 'scan', 'clean'];
+  const known = ['summary', 'map', 'cat', 'large', 'scan', 'clean'];
   return { route: known.includes(r) ? r : 'summary', param: p || null };
 }
 
@@ -92,21 +92,26 @@ ctx.render = ({ focus = false } = {}) => {
   ctx.view = {};
   const { route, param } = ctx.state;
   const views = {
-    summary: () => renderSummary(ctx), cleanup: () => renderCleanupHome(ctx), map: () => renderMap(ctx),
+    summary: () => renderSummary(ctx), map: () => renderMap(ctx),
     cat: () => renderCategory(ctx, param), large: () => renderLarge(ctx), scan: () => renderScan(ctx), clean: () => renderClean(ctx),
   };
   const el = views[route]();
   clear(mainEl).append(el);
   const title = el.querySelector('#view-title');
-  document.title = (title ? title.textContent + ' · ' : '') + t('app.title');
+  document.title = (title ? title.textContent + ' - ' : '') + t('app.title');
   renderNav();
   if (focus && title) title.focus({ preventScroll: false });
   if (focus) window.scrollTo(0, 0);
 };
 
+// A pasta aberta no mapa fica no estado do histórico, não na URL: o caminho traz o nome do usuário.
+function restoreFolder() {
+  if (history.state?.mapPath) ctx.state.mapPath = history.state.mapPath;
+}
+
 function onRoute() {
   Object.assign(ctx.state, parseRoute());
-  if (ctx.state.route === 'map') ctx.syncScan();
+  if (ctx.state.route === 'map') { restoreFolder(); ctx.syncScan(); }
   ctx.render({ focus: true });
 }
 
@@ -128,11 +133,10 @@ function renderNav() {
   clear(navEl).append(h('ul', { class: 'nav-list' },
     h('li', null, link('#/summary', 'home', t('nav.summary'), cur('summary'))),
     h('li', null, link('#/map', 'pie', t('nav.map'), cur('map'))),
-    h('li', { class: 'only-narrow' }, link('#/cleanup', 'broom', t('nav.cleanup'), route === 'cleanup' || route === 'cat' || route === 'large' || route === 'clean' ? 'page' : null)),
-    h('li', { class: 'only-wide nav-section' },
+    h('li', { class: 'nav-section' },
       h('p', { class: 'nav-heading' }, t('nav.cleanup')),
       h('ul', null, cats.map((c) => h('li', null, link('#/cat/' + c.id, 'folder', c.name, route === 'cat' && param === c.id ? 'page' : null, 'nav-sub', h('span', { class: 'num nav-size' }, formatBytes(c.size))))))),
-    h('li', { class: 'only-wide' }, link('#/large', 'file', t('nav.large'), cur('large'))),
+    h('li', null, link('#/large', 'file', t('nav.large'), cur('large'))),
     h('li', null, link('#/scan', 'search', t('nav.scanShort'), cur('scan')))));
 }
 
@@ -182,7 +186,7 @@ async function loadCleanup(silent) {
 
 function paintCleanup() {
   ctx.updateSelBar();
-  if (['summary', 'cleanup', 'cat'].includes(ctx.state.route)) ctx.render();
+  if (['summary', 'cat'].includes(ctx.state.route)) ctx.render();
   else renderNav();
 }
 
@@ -360,6 +364,7 @@ function start() {
   window.addEventListener('hashchange', onRoute);
   api.events(onEvent);
   Object.assign(ctx.state, parseRoute());
+  restoreFolder();
   ctx.render();
   ctx.updateSelBar();
   ctx.refreshDrives();

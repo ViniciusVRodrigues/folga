@@ -36,7 +36,7 @@ function renderRunning(ctx, root, job) {
     clear(list);
     for (const [id, m] of entries) {
       const st = job.status.get(id)?.status || 'pending';
-      list.append(h('li', { class: 'prog prog-' + st }, icon(STATUS_ICON[st], st === 'running' ? 'spin' : ''), h('span', { class: 'prog-name' }, m.name, m.project ? h('span', { class: 'muted small prog-project' }, ' · ' + m.project) : null), h('span', { class: 'muted small' }, t(STATUS_KEY[st]))));
+      list.append(h('li', { class: 'prog prog-' + st }, icon(STATUS_ICON[st], st === 'running' ? 'spin' : ''), h('span', { class: 'prog-name' }, m.name, m.project ? h('span', { class: 'muted small prog-project' }, ' (' + m.project + ')') : null), h('span', { class: 'muted small' }, t(STATUS_KEY[st]))));
     }
     const adminLeft = entries.filter(([, m]) => m.needsAdmin).some(([id]) => ['pending', 'running'].includes(job.status.get(id)?.status || 'pending'));
     const normalLeft = entries.filter(([, m]) => !m.needsAdmin).some(([id]) => ['pending', 'running'].includes(job.status.get(id)?.status || 'pending'));
@@ -98,7 +98,7 @@ function renderResult(ctx, root, job) {
   }
   if (failed.length) {
     root.append(h('h2', null, t('clean.failures', { n: failed.length })),
-      h('ul', { class: 'progress-list' }, failed.map((f) => h('li', { class: 'prog prog-failed' }, icon('octagon-x'), h('span', { class: 'prog-name' }, nameOf(f.itemId), job.meta.get(f.itemId)?.project ? h('span', { class: 'muted small' }, ' · ' + job.meta.get(f.itemId).project) : null), h('span', { class: 'muted small' }, reasonText(f.reason))))),
+      h('ul', { class: 'progress-list' }, failed.map((f) => h('li', { class: 'prog prog-failed' }, icon('octagon-x'), h('span', { class: 'prog-name' }, nameOf(f.itemId), job.meta.get(f.itemId)?.project ? h('span', { class: 'muted small' }, ' (' + job.meta.get(f.itemId).project + ')') : null), h('span', { class: 'muted small' }, reasonText(f.reason))))),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.retry(failed.map((f) => f.itemId), job) }, icon('refresh'), t('clean.retry')));
   }
   root.append(h('p', null, h('a', { class: 'btn', href: '#/summary' }, t('clean.back'))));

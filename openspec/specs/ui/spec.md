@@ -16,8 +16,8 @@ A UI SHALL ter estas telas:
 A UI SHALL estar em pt-BR, com as strings num arquivo de mensagens. O tema SHALL seguir o sistema e ter um botão para alternar.
 
 #### Scenario: Larguras
-- **WHEN** a tela é aberta a 390 e a 1280 px, nos dois temas
-- **THEN** não há rolagem horizontal, e a 390 o menu vira uma barra inferior com alvos de pelo menos 44 px
+- **WHEN** a tela é aberta a 1280 px, nos dois temas, ou numa janela estreita do computador (640 px)
+- **THEN** não há rolagem horizontal, e na janela estreita o menu fica acima do conteúdo, com as mesmas telas
 
 #### Scenario: Modal
 - **WHEN** o modal de confirmação abre
