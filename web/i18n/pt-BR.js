@@ -142,7 +142,7 @@ export const messages = {
   'reason.reparse': 'É um atalho para outra pasta: por segurança, não foi limpo.',
   'reason.outside-root': 'Fora da pasta permitida para este item.',
   'reason.would-be-permanent': 'Seria apagado de vez (grande demais para a Lixeira) e você não confirmou.',
-  'reason.command-failed': 'O comando de limpeza falhou.',
+  'reason.command-failed': 'O programa não liberou nada. Feche-o e tente de novo.',
   'reason.timeout': 'Demorou demais e foi interrompido.',
   'reason.not-found': 'O item já não existe.',
   'reason.too-deep': 'Caminho longo demais para a Lixeira.',
@@ -151,6 +151,7 @@ export const messages = {
 
   'bin.title': 'Esvaziar a Lixeira?',
   'bin.text': 'Tudo o que está na Lixeira será apagado de vez, sem volta.',
+  'bin.running': 'Esvaziando a Lixeira…',
   'bin.confirm': 'Esvaziar Lixeira',
 
   'map.title': 'O que pesa',

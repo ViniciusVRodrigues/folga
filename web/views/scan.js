@@ -11,7 +11,7 @@ export function renderScan(ctx) {
   if (ctx.state.scan.status === 'running') root.append(h('p', { class: 'banner', role: 'status' }, icon('info'), h('span', null, t('scan.busy'), ' ', h('a', { href: '#/map' }, t('nav.map')))));
   root.append(h('h2', null, t('scan.drives')));
   root.append(d ? h('div', { class: 'drive-grid' }, d.drives.map((x) => driveCard(ctx, x))) : h('p', { class: 'muted' }, t('summary.loading')));
-  const input = h('input', { id: 'scan-path', class: 'input', type: 'text', autocomplete: 'off', spellcheck: 'false', value: d?.home || 'C:\\', 'aria-describedby': 'scan-help' });
+  const input = h('input', { id: 'scan-path', class: 'input', type: 'text', autocomplete: 'off', spellcheck: 'false', required: true, placeholder: d?.home || 'C:\\', 'aria-describedby': 'scan-help' });
   const err = h('p', { class: 'error', role: 'alert' });
   const form = h('form', {
     class: 'path-form',
@@ -28,7 +28,7 @@ export function renderScan(ctx) {
   root.append(h('h2', null, t('scan.folder')), form);
   if (d?.shortcuts?.length) {
     root.append(h('h2', null, t('scan.shortcuts')), h('ul', { class: 'shortcuts' }, d.shortcuts.map((s) => h('li', null,
-      h('button', { class: 'btn', type: 'button', onclick: () => { input.value = s.path; input.focus(); } }, icon('folder'), s.label, ' ', h('code', { class: 'path', title: s.path }, middleEllipsis(s.path, 28)))))));
+      h('button', { class: 'btn', type: 'button', onclick: () => { input.value = s.path; form.requestSubmit(); } }, icon('folder'), s.label, ' ', h('code', { class: 'path', title: s.path }, middleEllipsis(s.path, 28)))))));
   }
   return root;
 }

@@ -238,6 +238,14 @@ test('recycle-bin/empty exige confirm e usa PowerShell injetado', async () => {
   assert.match(calls[0][1].join(' '), /Clear-RecycleBin -Force -DriveLetter C/);
 });
 
+test('esvaziar a Lixeira tira o tamanho velho dela da tela', async () => {
+  srv.state.cleanup.result = { generatedAt: new Date().toISOString(), items: [{ id: 'system.recycle-bin' }, { id: 'outro' }], checked: [], byCategory: {} };
+  await post('/api/recycle-bin/empty', { confirm: true });
+  assert.deepEqual(srv.state.cleanup.result.items.map((i) => i.id), ['outro']);
+  await srv.state.cleanup.running;
+  fillFixture();
+});
+
 test('GET /api/clean/:id inexistente: 404; sem token: 403', async () => {
   assert.equal((await api('/api/clean/j999')).status, 404);
   assert.equal((await request(srv.port, { method: 'POST', path: '/api/clean', body: {} })).status, 403);

@@ -153,6 +153,7 @@ export function register(router, ctx) {
     }
     let freed = 0;
     try { freed = Math.max(0, (await deps.statfs(root)).free - before); } catch { /* sem medição */ }
+    ctx.afterClean?.(['system.recycle-bin']);
     return { freed };
   });
 }

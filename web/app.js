@@ -345,6 +345,8 @@ ctx.openItem = async (item, kind) => {
 ctx.emptyBin = async (btn, job) => {
   const ok = await confirmDialog({ title: t('bin.title'), text: t('bin.text'), confirmLabel: t('bin.confirm'), origin: btn });
   if (!ok) return;
+  toast(t('bin.running'), true);
+  if (btn) btn.disabled = true;
   try {
     const { freed } = await api.emptyBin();
     toast(t('clean.binEmptied', { size: formatBytes(freed) }));
@@ -355,7 +357,7 @@ ctx.emptyBin = async (btn, job) => {
     }
     ctx.refreshCleanup(false, true);
     ctx.state.drives = await api.drives().catch(() => ctx.state.drives);
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message); } finally { if (btn) btn.disabled = false; }
 };
 
 // ---------- limpeza ----------
