@@ -7,6 +7,6 @@
 | FOLGA-3 | Modo automático: meta de espaço livre, worktrees, Docker e instaladores | Feito (PR #10 e fechamento; ligar a remoção espera a pessoa) | `openspec/changes/archive/2026-12-23-modo-automatico` · issue #5 |
 | FOLGA-4 | Memória: o que segura o commit, tetos do WSL e do Docker, pagefile, servidores de desenvolvimento esquecidos | Feito (PR #13, 821af48) | `openspec/changes/archive/2026-12-22-memoria` · issue #6 |
 | FOLGA-5 | Disco do Windows: Windows Update, cache de entrega, caches de navegador e de apps | Feito (PR #11, 53452a2) | `openspec/changes/archive/2026-12-22-disco-windows` · issue #7 |
-| FOLGA-6 | Inicialização e segundo plano: o que abre com o Windows e o que roda sem necessidade (a pessoa decide cada um) | Fazendo (sessão própria) | `openspec/changes/inicializacao` · issue #8 |
+| FOLGA-6 | Inicialização e segundo plano: o que abre com o Windows e o que roda sem necessidade (a pessoa decide cada um) | Feito (PR #15, 25bc985) | `openspec/changes/archive/2026-12-23-inicializacao` · issue #8 |
 | FOLGA-7 | Painel de saúde: disco, memória e Docker ao longo do tempo, a partir dos registros da rotina | Fazendo (sessão própria) | `openspec/changes/painel-saude` · issue #9 |
 | FOLGA-8 | Lote das telas: telas mais enxutas, pasta do mapa que sobrevive ao recarregar, sem layout de celular | Feito (PR #12) | sem change; `design-visual.md` e `openspec/specs/ui/spec.md` |
