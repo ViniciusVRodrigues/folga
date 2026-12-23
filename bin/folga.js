@@ -8,16 +8,20 @@ if (args[0] === '--conferir') {
   // Só carrega tudo e sai: é como a atualização sabe que a versão nova abre.
   await import('../src/server.js');
   await import('../src/auto/run.js');
+  await import('../src/update.js');
   process.exit(0);
 }
 
 /** Atualiza e, se mudou de versão, roda este mesmo comando nela. FOLGA_ATUALIZADO evita repetir. */
 async function updateAndRerun() {
   if (args.includes('--sem-atualizar') || process.env.FOLGA_ATUALIZADO) return;
-  const { updateSelf } = await import('../src/update.js');
-  const r = await updateSelf();
+  let r;
+  try {
+    const { updateSelf } = await import('../src/update.js');
+    r = await updateSelf();
+  } catch (e) { r = { updated: false, reason: `não abriu a atualização (${e.message})` }; }
   if (!r.updated) {
-    if (/abriu/.test(r.reason)) console.log(`folga: ${r.reason}.`);
+    if (/abriu|diferentes/.test(r.reason)) console.log(`folga: ${r.reason}.`);
     return;
   }
   console.log(`folga: atualizado (${r.from} -> ${r.to}).`);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { updateSelf } from '../src/update.js';
 
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
@@ -49,7 +49,10 @@ test('nunca mexe em mudança local, commit local, outra branch ou worktree', asy
   git(s.app, 'commit', '-q', '-am', 'meu');
   assert.equal((await updateSelf({ root: s.app })).updated, false);
   assert.equal(s.code(), '// meu');
-  git(s.app, 'checkout', '-q', '-b', 'outra', 'HEAD~1');
+  git(s.app, 'reset', '-q', '--hard', 'origin/main');
+  git(s.app, 'commit', '-q', '--allow-empty', '-m', 'à frente do GitHub');
+  assert.equal((await updateSelf({ root: s.app })).updated, false);
+  git(s.app, 'checkout', '-q', '-b', 'outra', 'HEAD~2');
   assert.equal((await updateSelf({ root: s.app })).updated, false);
   assert.equal(s.code(), '// v1');
   const wt = s.app + '-wt';
@@ -66,4 +69,31 @@ test('versão que não abre é desfeita e não é tentada de novo; a próxima en
   s.publish('// v3\n');
   assert.equal((await updateSelf({ root: s.app })).updated, true);
   assert.equal(s.code(), '// v3');
+});
+
+test('com outra atualização em andamento, não mexe em nada', async (t) => {
+  const s = setup(t);
+  s.publish('// v2\n');
+  const lock = path.join(s.app, '.git', 'folga-atualizando');
+  fs.writeFileSync(lock, '');
+  assert.equal((await updateSelf({ root: s.app })).updated, false);
+  assert.equal(s.code(), '// v1');
+  fs.utimesSync(lock, 0, 0); // sobrou de uma que morreu
+  assert.equal((await updateSelf({ root: s.app })).updated, true);
+  assert.equal(fs.existsSync(lock), false);
+});
+
+test('--conferir acusa defeito também no próprio atualizador, e o app abre mesmo assim', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folga-conf-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const root = path.resolve(import.meta.dirname, '..');
+  for (const d of ['bin', 'src', 'web', 'package.json']) fs.cpSync(path.join(root, d), path.join(dir, d), { recursive: true });
+  fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
+  const folga = (args) => spawnSync(process.execPath, [path.join(dir, 'bin', 'folga.js'), ...args], { encoding: 'utf8', timeout: 60000, env: { ...process.env, FOLGA_ATUALIZADO: '', APPDATA: dir } });
+  assert.equal(folga(['--conferir']).status, 0);
+  fs.appendFileSync(path.join(dir, 'src', 'update.js'), '\nexport const = ;\n');
+  assert.notEqual(folga(['--conferir']).status, 0);
+  fs.mkdirSync(path.join(dir, 'folga'));
+  fs.writeFileSync(path.join(dir, 'folga', 'auto.json'), '{"raizes": "errada"}'); // para antes de limpar
+  assert.match(folga(['auto']).stderr, /configuração inválida/);
 });
