@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runCatalog, buildResponse, buildCleanupMap } from '../src/catalog/index.js';
 import { knownLocations } from '../src/platform/win32.js';
+import { safePreselect } from '../web/lib/selection.js';
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'folga-cat-'));
 const home = path.join(base, 'home');
@@ -68,11 +69,13 @@ test('todo item tem nome, o que é, depois de limpar, risco e ação', async () 
   }
 });
 
-test('safeNow = soma de low, clean e sem admin; admin e guiados vão em needsDecision', async () => {
+test('safeNow = o que o botão do Resumo marca; projeto mexido há pouco, admin e guiados vão em needsDecision', async () => {
   const r = await runCatalog(opts());
   const res = buildResponse(r);
   const all = res.categories.flatMap((c) => c.items);
-  const safe = all.filter((i) => i.risk === 'low' && i.action === 'clean' && !i.needsAdmin).reduce((s, i) => s + i.size, 0);
+  const marked = safePreselect(res.categories);
+  const safe = all.filter((i) => marked.includes(i.id)).reduce((s, i) => s + i.size, 0);
+  assert.ok(all.some((i) => i.project) && !marked.some((id) => id.startsWith('dev.node_modules:')), 'projeto recém-criado fica fora');
   const rest = all.reduce((s, i) => s + i.size, 0) - safe;
   assert.equal(res.summary.safeNow, safe);
   assert.equal(res.summary.needsDecision, rest);
