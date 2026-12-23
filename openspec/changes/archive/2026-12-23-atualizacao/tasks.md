@@ -1,0 +1,4 @@
+- [x] Atualização em `src/update.js`, com volta à versão anterior
+- [x] Ligar em `bin/folga.js` (abrir e `auto`), com `--sem-atualizar`
+- [x] Testes com repositórios git reais em pasta temporária
+- [x] README e specs

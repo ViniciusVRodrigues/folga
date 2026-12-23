@@ -2,7 +2,7 @@
 
 Dê folga ao seu disco. O **folga** é um app local para Windows que mostra o que pesa no disco e ajuda a liberar espaço com segurança: arquivos temporários, caches de shader da placa de vídeo, caches de navegador e de apps, lixo de desenvolvimento (`node_modules`, `dist`, `target`, caches de npm/pip/NuGet…), jogos parados e arquivos grandes.
 
-- **Roda só no seu PC.** O servidor escuta apenas em `127.0.0.1`, protegido por um token aleatório. Sem telemetria e sem chamadas de rede.
+- **Roda só no seu PC.** O servidor escuta apenas em `127.0.0.1`, protegido por um token aleatório. Sem telemetria: a única chamada de rede é a que busca atualizações no GitHub.
 - **Nada apaga sozinho, salvo o modo automático que você liga.** Na tela, você marca o que quer limpar e confirma. Por padrão, tudo vai para a Lixeira. Apagar de vez só existe para itens que se refazem sozinhos, e também pede confirmação.
 - **Explica cada item:** o que é, quanto ocupa, o risco e o que acontece depois de limpar.
 - **Caches de navegadores e apps, e do Windows.** Chrome, Edge, Brave, Vivaldi, Chromium, Opera e Firefox (só cache, nunca cookies, senhas ou histórico), apps com Chromium embutido (Cursor, GitHub Desktop e outros), cache da Otimização de Entrega e downloads do Windows Update (o app para e religa o Windows Update, como a Microsoft documenta).
@@ -26,6 +26,8 @@ npm install
 npm start
 ```
 O navegador abre sozinho em `http://127.0.0.1:<porta>`. Para escolher a porta: `npm start -- --port 4711`. Para não abrir o navegador: `--no-open`.
+
+**Atualiza sozinho.** Clonado com o git, o folga busca a versão nova da `main` ao abrir e antes de cada limpeza automática. Se você mudou algo na pasta ou está em outra branch, ele não mexe em nada. Se a versão nova não abrir, volta à anterior. Para pular: `--sem-atualizar`.
 
 ## Modo automático (opcional)
 `folga auto` roda sem tela, para uma tarefa agendada, e mantém uma meta de espaço livre no disco do sistema.
