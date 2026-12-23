@@ -132,7 +132,7 @@ export async function scanDevRoots(roots, { maxDepth = 8 } = {}) {
 }
 
 /** Itens de artefatos de projeto, um por artefato, agrupados por `project`. */
-export async function projectItems(found, { now = Date.now() } = {}) {
+export async function projectItems(found, { now = Date.now(), usage } = {}) {
   const touched = new Map();
   const touchedOf = (project) => {
     const k = pathKey(project);
@@ -142,6 +142,7 @@ export async function projectItems(found, { now = Date.now() } = {}) {
   const items = await Promise.all(found.map(async (a) => {
     const [m, lt] = await Promise.all([measure([a.path]), touchedOf(a.project)]);
     if (!m.size) return null;
+    const inUse = await usage?.of(a.path) || null;
     const art = ARTIFACTS[a.name];
     const name = path.basename(a.project) || a.project;
     return makeItem({
@@ -151,7 +152,7 @@ export async function projectItems(found, { now = Date.now() } = {}) {
       whatItIs: art.what,
       afterCleaning: art.after,
       risk: 'low', action: 'clean', method: 'trash', regenerable: true,
-      preselect: !!lt && now - lt > 30 * DAY,
+      preselect: !inUse && !!lt && now - lt > 30 * DAY, inUse,
       paths: [a.path], roots: [a.project], size: m.size, unreadable: m.unreadable > 0,
       lastUsed: lt ? new Date(lt).toISOString() : null,
       project: { root: a.project, name, lastTouched: lt ? new Date(lt).toISOString() : null },

@@ -181,6 +181,7 @@ function done(ctx, root) {
     body.append(grid);
 
     // --- sincronização lista <-> treemap ---
+    ctx.checkInUse(entries.filter((c) => !c.locked).map((c) => c.id));
     let tileEls = [];
     function highlight(path) {
       for (const el of [...rowEls, ...tileEls]) el.classList.toggle('is-hover', path !== null && el.dataset.path === path);

@@ -34,6 +34,7 @@ export function makeDeps(over = {}) {
   const exec = over.exec || run;
   const d = {
     exec,
+    log: over.log,
     trash: over.trash || ((list) => trashDefault(list)),
     get trashTogether() { return together; },
     binInfo: over.binInfo || ((root) => binInfoDefault(root, exec)),
@@ -94,6 +95,7 @@ async function collectTargets(entry, env) {
 
 /** Executa um item de limpeza normal. Devolve { status, freed, bin, perm, reason }. */
 export async function cleanItem(entry, { mode, confirmPermanent }, deps, env, binCache) {
+  const log = deps.log || (() => {});
   if (entry.method === 'command') {
     const before = (await measure(entry.paths || [])).size;
     const r = await deps.runCommand(entry.command);
@@ -105,6 +107,8 @@ export async function cleanItem(entry, { mode, confirmPermanent }, deps, env, bi
     return { status: 'done', freed, bin: 0, perm: freed, reason: null };
   }
   const { targets, failures, notFound } = await collectTargets(entry, env);
+  // antes de mexer: se o programa cair no meio, fica escrito o que ele ia tirar
+  if (targets.length) log({ etapa: 'vai apagar', item: entry.name || null, destino: mode === 'delete' ? 'de vez' : 'Lixeira', caminhos: targets.map((t) => t.p) });
   const res = { freed: 0, bin: 0, perm: 0 };
   const fails = [...failures];
   const ok = [];
@@ -150,11 +154,17 @@ export async function cleanItem(entry, { mode, confirmPermanent }, deps, env, bi
 }
 
 /** Executa o job inteiro: itens normais, alguns por vez, e, depois, os de admin numa só elevação. */
-export async function runJob(job, plan, { events, deps, env, index, settle }) {
-  return diskIndex.run(index || null, () => runAll(job, plan, { events, deps, env, settle }));
+export async function runJob(job, plan, { events, deps, env, index, usage, settle }) {
+  return diskIndex.run(index || null, () => runAll(job, plan, { events, deps, env, usage, settle }));
 }
 
-async function runAll(job, plan, { events, deps, env, settle }) {
+/** Primeiro sinal de uso entre as pastas do item, ou null. */
+export async function inUseOf(usage, entry) {
+  for (const p of entry.paths || []) { const k = await usage.of(p); if (k) return k; }
+  return null;
+}
+
+async function runAll(job, plan, { events, deps, env, usage, settle }) {
   const binCache = new Map();
   const emit = (itemId, status, reason) => events.broadcast('clean-progress', { jobId: job.jobId, itemId, status, ...(reason ? { reason } : {}) });
   const push = (itemId, r) => {
@@ -162,6 +172,11 @@ async function runAll(job, plan, { events, deps, env, settle }) {
     job.freed += r.freed || 0;
     job.movedToBin += r.bin || 0;
     job.deletedPermanently += r.perm || 0;
+    const { entry, mode } = plan.find((p) => p.id === itemId);
+    deps.log?.({
+      etapa: 'feito', item: entry.name || null, caminhos: entry.paths || [], resultado: r.status, motivo: r.reason || null,
+      bytes: r.freed || 0, destino: r.bin ? 'Lixeira' : r.perm ? 'de vez' : mode === 'delete' ? 'de vez' : null, ...(r.inUse ? { emUso: r.inUse } : {}),
+    });
     emit(itemId, r.status, r.reason);
   };
   const admin = [];
@@ -171,7 +186,10 @@ async function runAll(job, plan, { events, deps, env, settle }) {
     return turn(async () => {
       emit(it.id, 'running');
       try {
-        push(it.id, await cleanItem(it.entry, it, deps, env, binCache));
+        // conferido de novo agora: a tela pode ter horas, e o cliente não decide por conta própria
+        const inUse = usage && (it.entry.project || it.entry.pick) ? await inUseOf(usage, it.entry) : null;
+        if (inUse && !it.confirmInUse) { push(it.id, { status: 'failed', freed: 0, reason: 'project-in-use', inUse }); return; }
+        push(it.id, { ...await cleanItem(it.entry, it, deps, env, binCache), inUse });
       } catch {
         push(it.id, { status: 'failed', freed: 0, reason: 'access-denied' });
       }

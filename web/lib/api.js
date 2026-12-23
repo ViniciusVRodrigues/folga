@@ -44,6 +44,7 @@ export function createApi(token) {
     cleanup: () => call('GET', '/api/cleanup'),
     open: (itemId, kind) => call('POST', '/api/open', { itemId, kind }),
     adminScript: (ids) => call('GET', '/api/admin-script?' + q({ items: ids.join(',') })),
+    inUse: (ids, fresh = false) => call('POST', '/api/in-use', { ids, fresh }),
     clean: (items) => call('POST', '/api/clean', { items }),
     health: (opts = {}) => call('GET', '/api/health?' + q(opts)),
     job: (jobId) => call('GET', '/api/clean/' + encodeURIComponent(jobId)),

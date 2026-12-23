@@ -51,3 +51,28 @@ Ao terminar, o servidor SHALL tirar do catálogo e do mapa o que saiu do disco e
 - **WHEN** a limpeza termina e a pessoa abre a categoria
 - **THEN** os itens limpos não estão mais lá
 
+### Requirement: Projeto em uso não sai sem um sim à parte
+O app SHALL tratar como em uso o projeto com sessão do Claude Code aberta, programa rodando com um caminho dele, outra pasta do repositório ligada a ele por link, ou mexido nos últimos 3 dias. Vale para as pastas de projeto da lista e para o que se escolhe no mapa e em "Arquivos grandes". O servidor SHALL conferir de novo na hora de limpar.
+
+#### Scenario: Marcar tudo
+- **WHEN** a pessoa usa o botão de limpar do resumo, "Marcar os N itens", Ctrl+A ou Shift+clique
+- **THEN** o que está em uso fica de fora, com o selo "Em uso"
+
+#### Scenario: Botão do resumo
+- **WHEN** um projeto foi mexido nos últimos 30 dias
+- **THEN** as pastas dele não entram no botão de limpar do resumo
+
+#### Scenario: Marcado um a um
+- **WHEN** a pessoa marca um item em uso e abre a confirmação
+- **THEN** ele aparece separado, com o motivo, e só sai se a pessoa marcar também a caixa dele
+
+#### Scenario: Pedido sem a confirmação
+- **WHEN** o pedido de limpeza traz um item em uso sem a confirmação dele
+- **THEN** o servidor não o apaga e diz o motivo; os outros itens seguem
+
+### Requirement: Registro do que saiu
+O app SHALL escrever em `%LOCALAPPDATA%\folga\limpezas.jsonl`, antes e depois de cada item limpo pela tela, a hora, os caminhos, o destino e o resultado. O arquivo fica só neste PC.
+
+#### Scenario: Saber o que aconteceu
+- **WHEN** uma pasta some depois de uma limpeza
+- **THEN** o registro diz a que horas saiu e se foi para a Lixeira ou apagada de vez

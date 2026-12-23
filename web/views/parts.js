@@ -17,6 +17,12 @@ export function adminChip() {
   return h('span', { class: 'badge badge-admin' }, icon('shield'), h('span', null, t('item.needsAdmin')));
 }
 
+const IN_USE = { session: k('inUse.session'), process: k('inUse.process'), linked: k('inUse.linked'), recent: k('inUse.recent') };
+export const inUseText = (kind) => t(IN_USE[kind] || IN_USE.recent);
+export function inUseBadge(kind) {
+  return h('span', { class: 'badge risk-medium badge-inuse', title: inUseText(kind) }, icon('alert-triangle'), h('span', null, t('inUse.badge')), h('span', { class: 'sr' }, ': ' + inUseText(kind)));
+}
+
 export function pathText(p, max = 56) {
   return h('code', { class: 'path', title: p }, middleEllipsis(p, max));
 }
@@ -101,7 +107,7 @@ export function itemCard(ctx, item, { after = true } = {}) {
     h('div', { class: 'item-head' },
       selectable ? checkbox(ctx, item) : h('span', { class: 'chk-wrap chk-off', 'aria-disabled': 'true', title: t(guided ? 'item.guidedWhy' : 'item.protectedWhy') }, icon('lock'), h('span', { class: 'sr' }, t(guided ? 'item.guidedWhy' : 'item.protectedWhy'))),
       title,
-      h('div', { class: 'item-badges' }, riskBadge(item.risk), item.needsAdmin ? adminChip() : null, last ? h('span', { class: 'muted small' }, last) : null),
+      h('div', { class: 'item-badges' }, item.inUse ? inUseBadge(item.inUse) : riskBadge(item.risk), item.needsAdmin ? adminChip() : null, last ? h('span', { class: 'muted small' }, last) : null),
       h('span', { class: 'num item-size' }, formatBytes(item.size))),
     after ? h('p', { class: 'item-text' }, h('strong', null, t('item.afterLabel') + ' '), item.afterCleaning) : null,
     guided ? h('div', { class: 'item-actions' }, guidedActions(ctx, item), stepsDetails(item)) : null,

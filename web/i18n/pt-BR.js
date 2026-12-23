@@ -101,6 +101,14 @@ export const messages = {
   'selbar.clear': 'Desmarcar',
   'selbar.go': 'Limpar…',
 
+  'inUse.badge': 'Em uso',
+  'inUse.title': 'Em uso agora',
+  'inUse.session': 'Há uma sessão aberta neste projeto.',
+  'inUse.process': 'Um programa está rodando neste projeto.',
+  'inUse.linked': 'Outra pasta do projeto depende desta.',
+  'inUse.recent': 'Projeto mexido nos últimos 3 dias.',
+  'inUse.confirm': { one: 'Apagar também o item em uso', other: 'Apagar também os {n} itens em uso' },
+
   'modal.title': 'Confirmar a limpeza',
   'modal.empty': 'Nenhum item selecionado.',
   'modal.toBin': 'Vai para a Lixeira',
@@ -137,6 +145,7 @@ export const messages = {
   'clean.back': 'Voltar',
 
   'reason.in-use': 'Em uso por um programa. Feche-o e tente de novo.',
+  'reason.project-in-use': 'O projeto está em uso. Marque de novo e confirme se quer apagar mesmo assim.',
   'reason.access-denied': 'Sem permissão para apagar.',
   'reason.protected': 'Local protegido: o Folga não mexe nele.',
   'reason.reparse': 'É um atalho para outra pasta: por segurança, não foi limpo.',

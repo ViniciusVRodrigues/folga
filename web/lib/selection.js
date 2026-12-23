@@ -13,13 +13,16 @@ export function isSelectable(item) {
   return (item.action === 'clean' || item.action === 'admin') && item.risk !== 'high' && !item.protected;
 }
 
-/** Pré-seleção do CTA: risco baixo, ação clean, sem admin, e nunca Downloads. */
+/** Marcável sem pensar: risco baixo, sem admin, e nada de projeto em uso ou mexido nos últimos 30 dias. */
+export const isSafe = (it) => it.risk === 'low' && it.action === 'clean' && !it.needsAdmin && !it.inUse && !(it.project && !it.preselect);
+
+/** Pré-seleção do CTA: só o seguro, e nunca Downloads. */
 export function safePreselect(categories) {
   const ids = [];
   for (const c of categories || []) {
     if (c.id === 'downloads') continue;
     for (const it of c.items || []) {
-      if (it.risk === 'low' && it.action === 'clean' && !it.needsAdmin) ids.push(it.id);
+      if (isSafe(it)) ids.push(it.id);
     }
   }
   return ids;
@@ -89,19 +92,22 @@ export function selectionTotals(selection, index) {
   return { count, size };
 }
 
-/** Modelo do modal: grupos por categoria (sem admin), seção admin e flags. */
-export function buildModel(selection, categories, index = indexItems(categories)) {
+/** Modelo do modal: grupos por categoria (sem admin), seção admin, o que está em uso (só conta com `withInUse`) e flags. */
+export function buildModel(selection, categories, index = indexItems(categories), withInUse = false) {
   const ids = new Set(effectiveIds(selection, index));
   const groups = [];
   const admin = { items: [], subtotal: 0 };
+  const inUse = { items: [], subtotal: 0 };
   let count = 0, total = 0, needsAck = false;
   for (const c of categories || []) {
     const lines = [];
     for (const item of c.items || []) {
       if (!ids.has(item.id) || !isSelectable(item)) continue;
+      if (item.inUse) { inUse.items.push({ item, mode: modeOf(selection, item), permanent: isPermanent(selection, item), canChoose: canChooseMode(item) }); inUse.subtotal += item.size || 0; if (!withInUse) continue; }
       count++; total += item.size || 0;
       // o que se refaz sozinho ou vai para a Lixeira tem volta
       if (item.risk !== 'low' && isPermanent(selection, item)) needsAck = true;
+      if (item.inUse) continue; // tem a seção dele
       const line = {
         item,
         mode: modeOf(selection, item),
@@ -117,21 +123,22 @@ export function buildModel(selection, categories, index = indexItems(categories)
       groups.push({ category: c, lines, subtotal: lines.reduce((s, l) => s + (l.item.size || 0), 0) });
     }
   }
-  return { groups, admin, count, total, needsAck };
+  return { groups, admin, inUse, count, total, needsAck };
 }
 
 export function canConfirm(model, ack) {
   return model.count > 0 && (!model.needsAck || ack === true);
 }
 
-export function buildRequest(selection, index) {
+export function buildRequest(selection, index, withInUse = false) {
   const items = [];
   for (const id of effectiveIds(selection, index)) {
     const e = index.get(id);
-    if (!e || !isSelectable(e.item)) continue;
+    if (!e || !isSelectable(e.item) || (e.item.inUse && !withInUse)) continue;
     const x = { id, mode: modeOf(selection, e.item) };
     // o modal já avisou "Apaga de vez"; sem isso o servidor recusa (would-be-permanent)
     if (isPermanent(selection, e.item)) x.confirmPermanent = true;
+    if (e.item.inUse) x.confirmInUse = true;
     items.push(x);
   }
   return items;

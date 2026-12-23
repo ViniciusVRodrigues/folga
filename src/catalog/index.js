@@ -9,6 +9,7 @@ import { steamLibrariesOf, steamGames, steamShaderItem, downloadItems, vhdxItems
 import { browserItems, BROWSER_GROUPS, electronAppItems, ELECTRON_GROUP } from './browsers.js';
 import { adminTaskSize } from '../clean/admin.js';
 import { run } from '../clean/exec.js';
+import { createUsage } from '../usage.js';
 
 const j = path.join;
 export { CATEGORIES };
@@ -84,7 +85,7 @@ async function measureCatalog(opts) {
       const extra = await scanFiles(modelDirs);
       const seen = new Set(found.files.map((f) => pathKey(f.path)));
       const files = [...found.files, ...extra.filter((f) => !seen.has(pathKey(f.path)))];
-      return [...(await projectItems(found.artifacts, { now })), ...(await fileItems(files))];
+      return [...(await projectItems(found.artifacts, { now, usage: createUsage({ home: L.home, now, processes: opts.env ? null : undefined }) })), ...(await fileItems(files))];
     },
   });
 
@@ -124,7 +125,7 @@ async function measureCatalog(opts) {
   return { generatedAt: new Date(now).toISOString(), items: [...byId.values()], checked, timedOut: [...new Set(timedOut)] };
 }
 
-const isSafe = (it) => it.risk === 'low' && it.action === 'clean' && !it.needsAdmin;
+const isSafe = (it) => it.risk === 'low' && it.action === 'clean' && !it.needsAdmin && !it.inUse && !(it.project && !it.preselect);
 
 /** Monta a resposta de `GET /api/cleanup` (categorias vazias ficam de fora). */
 export function buildResponse(result, { drive = null, scanning = false } = {}) {
@@ -158,6 +159,7 @@ export function publicItem(it) {
     inUseBy: it.inUseBy, guide: it.guide, unreadable: it.unreadable,
   };
   if (it.project) out.project = it.project;
+  if (it.inUse) out.inUse = it.inUse;
   if (it.game) out.game = it.game;
   return out;
 }
@@ -168,7 +170,7 @@ export function buildCleanupMap(items) {
   for (const it of items) {
     map.set(it.id, {
       paths: it.paths, roots: it.roots, method: it.method, command: it.command, adminTask: it.adminTask,
-      action: it.action, needsAdmin: it.needsAdmin, regenerable: it.regenerable, size: it.size,
+      action: it.action, needsAdmin: it.needsAdmin, regenerable: it.regenerable, size: it.size, name: it.name, project: !!it.project,
     });
   }
   return map;

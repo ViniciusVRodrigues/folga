@@ -44,7 +44,7 @@ export function createPicks({ env } = {}) {
       const id = 'p:' + crypto.createHmac('sha256', secret).update(path.resolve(p).toLowerCase()).digest('hex').slice(0, 24);
       const locked = pickReason(p, env) !== null;
       items.delete(id);
-      items.set(id, { paths: [p], roots: [root], size, method: locked ? null : 'trash', action: locked ? 'locked' : 'clean', needsAdmin: false, regenerable: false, pick: true });
+      items.set(id, { paths: [p], roots: [root], size, method: locked ? null : 'trash', action: locked ? 'locked' : 'clean', needsAdmin: false, regenerable: false, pick: true, name: path.basename(p) });
       if (items.size > MAX) items.delete(items.keys().next().value);
       return { id, locked };
     },

@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError, reply } from '../router.js';
 import { knownLocations } from '../platform/index.js';
-import { makeDeps, runJob } from '../clean/job.js';
+import { makeDeps, runJob, inUseOf } from '../clean/job.js';
+import { createUsage } from '../usage.js';
 import { buildAdminScript } from '../clean/admin.js';
 import { wouldBePermanent } from '../clean/bin.js';
 import { isInside } from '../clean/guard.js';
@@ -16,7 +17,10 @@ export function register(router, ctx) {
   state.cleanup = state.cleanup || { running: null, result: null, items: new Map(), generatedAt: null };
   state.clean = state.clean || { jobs: new Map(), seq: 0, queue: Promise.resolve() };
   const env = ctx.catalog?.env || process.env;
-  const deps = makeDeps(ctx.clean);
+  const deps = makeDeps({ ...ctx.clean, log: ctx.cleanLog });
+  /** O que está em uso agora. Com ambiente injetado (testes), não olha os processos do PC. */
+  const usageNow = ctx.usage || (() => createUsage({ home: knownLocations(env).home, processes: ctx.catalog?.env ? null : undefined }));
+  let recent = null; // a tela pergunta pasta a pasta: vale por 30 s; a limpeza sempre confere de novo
   /** Itens do catálogo e o que a pessoa escolheu no mapa; os dois só por ID. */
   const catalogMap = () => ({ get: (id) => state.cleanup.items.get(id) || ctx.picks.get(id), has: (id) => state.cleanup.items.has(id) || !!ctx.picks.get(id) });
 
@@ -37,6 +41,23 @@ export function register(router, ctx) {
     ctx.afterClean?.(done.map((p) => p.id));
   }
 
+  /** Quais destes itens pertencem a um projeto em uso: { id: motivo }. */
+  router.post('/api/in-use', async ({ body }) => {
+    const ids = body?.ids;
+    if (!Array.isArray(ids) || ids.length > 5000 || ids.some((x) => typeof x !== 'string')) throw new HttpError(400, 'BAD_REQUEST', 'Informe ids.');
+    if (body.fresh === true || !recent || Date.now() - recent.at > 30000) recent = { at: Date.now(), usage: usageNow() };
+    const { usage } = recent;
+    const map = catalogMap();
+    const items = {};
+    await Promise.all(ids.map(async (id) => {
+      const e = map.get(id);
+      if (!e || e.action === 'locked' || !(e.project || e.pick)) return;
+      const k = await inUseOf(usage, e);
+      if (k) items[id] = k;
+    }));
+    return { items };
+  });
+
   router.post('/api/clean', async ({ body }) => {
     const list = body?.items;
     if (!Array.isArray(list) || !list.length) throw new HttpError(400, 'BAD_REQUEST', 'Informe items.');
@@ -48,7 +69,7 @@ export function register(router, ctx) {
       if (mode !== 'trash' && mode !== 'delete') throw new HttpError(400, 'BAD_REQUEST', 'mode deve ser trash ou delete.');
       if (seen.has(x.id)) continue;
       seen.add(x.id);
-      wanted.push({ id: x.id, mode, confirmPermanent: x.confirmPermanent === true });
+      wanted.push({ id: x.id, mode, confirmPermanent: x.confirmPermanent === true, confirmInUse: x.confirmInUse === true });
     }
     const map = catalogMap();
     const stale = wanted.filter((w) => !map.has(w.id)).map((w) => w.id);
@@ -83,7 +104,7 @@ export function register(router, ctx) {
     state.clean.jobs.set(jobId, job);
     state.clean.queue = state.clean.queue.then(async () => {
       await ctx.index?.refresh(ctx.index.system, { mode: 'delta' }).catch(() => {});
-      await runJob(job, plan, { events, deps, env, index: ctx.index, settle: () => settle(job, plan) });
+      await runJob(job, plan, { events, deps, env, index: ctx.index, usage: usageNow(), settle: () => settle(job, plan) });
     }).catch(() => {
       job.status = 'done';
     });
@@ -157,6 +178,7 @@ export function register(router, ctx) {
     }
     let freed = 0;
     try { freed = Math.max(0, (await deps.statfs(root)).free - before); } catch { /* sem medição */ }
+    ctx.cleanLog?.({ etapa: 'feito', item: 'Esvaziar a Lixeira', caminhos: [], resultado: 'done', motivo: null, bytes: freed, destino: 'de vez' });
     ctx.afterClean?.(['system.recycle-bin']);
     return { freed };
   });

@@ -4,7 +4,7 @@ import { h, icon, clear, append } from './lib/dom.js';
 import { t } from './i18n/index.js';
 import { formatBytes } from './lib/format.js';
 import { measureFraction } from './lib/measure.js';
-import { measureText } from './views/parts.js';
+import { inUseBadge, measureText } from './views/parts.js';
 import { createSelection, indexItems, selectionTotals, PICKS } from './lib/selection.js';
 import { createAnnouncer } from './lib/live.js';
 import { renderSummary } from './views/summary.js';
@@ -76,8 +76,22 @@ const ctx = {
 // ---------- destino e seleção ----------
 /** Arquivo ou pasta do mapa, no formato dos itens de limpeza. */
 const picks = new Map();
+/** Pergunta ao servidor o que está em uso, guarda no item e põe o selo na linha. */
+ctx.checkInUse = async (ids, fresh = false) => {
+  if (!ids.length) return;
+  let found;
+  try { found = (await api.inUse(ids, fresh)).items; } catch { return; } // a limpeza confere de novo
+  for (const id of ids) {
+    const item = ctx.index.get(id)?.item;
+    if (!item) continue;
+    item.inUse = found[id] || null;
+    const row = [...mainEl.querySelectorAll('input.chk[data-item]')].find((c) => c.dataset.item === id)?.closest('.row, .tr-pick');
+    row?.querySelector('.badge-inuse')?.remove();
+    if (item.inUse) row?.querySelector('.row-name, .file-name')?.append(inUseBadge(item.inUse));
+  }
+};
 ctx.pick = (x) => {
-  const item = { id: x.id, name: x.name, size: x.size, paths: [x.path], risk: 'medium', action: x.locked ? 'locked' : 'clean', regenerable: false, needsAdmin: false, pick: true };
+  const item = { inUse: picks.get(x.id)?.inUse || null, id: x.id, name: x.name, size: x.size, paths: [x.path], risk: 'medium', action: x.locked ? 'locked' : 'clean', regenerable: false, needsAdmin: false, pick: true };
   picks.set(x.id, item);
   ctx.index.set(x.id, { item, category: { id: PICKS } });
   return item;
@@ -95,7 +109,7 @@ mainEl.addEventListener('click', (e) => {
   if (e.shiftKey && lastCheck?.isConnected) {
     const all = [...mainEl.querySelectorAll('input.chk[data-item]')];
     const [from, to] = [all.indexOf(lastCheck), all.indexOf(c)].sort((x, y) => x - y);
-    for (const x of all.slice(from, to + 1)) { if (c.checked) selection.add(x.dataset.item); else selection.remove(x.dataset.item); }
+    for (const x of all.slice(from, to + 1)) { if (!c.checked) selection.remove(x.dataset.item); else if (x === c || !ctx.index.get(x.dataset.item)?.item.inUse) selection.add(x.dataset.item); }
     ctx.syncChecks();
   }
   lastCheck = c;
@@ -107,7 +121,7 @@ document.addEventListener('keydown', (e) => {
     const all = [...mainEl.querySelectorAll('input.chk[data-item]')];
     if (!all.length && ctx.state.route !== 'map') return;
     e.preventDefault();
-    all.forEach((c) => selection.add(c.dataset.item));
+    all.forEach((c) => { if (!ctx.index.get(c.dataset.item)?.item.inUse) selection.add(c.dataset.item); });
     ctx.syncChecks();
   } else if (e.key === 'Delete' && selection.size) { e.preventDefault(); ctx.openModal(document.activeElement); }
 });
@@ -198,7 +212,11 @@ ctx.updateSelBar = () => {
     h('button', { class: 'btn btn-danger', type: 'button', onclick: (e) => ctx.openModal(e.currentTarget) }, icon('trash'), t('selbar.go'))));
 };
 
-ctx.openModal = (origin) => openCleanModal(ctx, origin);
+ctx.openModal = async (origin) => {
+  const ids = selection.ids().filter((id) => { const i = ctx.index.get(id)?.item; return i && (i.project || i.pick); });
+  await ctx.checkInUse(ids, true);
+  if (!app.inert) openCleanModal(ctx, origin);
+};
 
 // ---------- dados ----------
 // O servidor só entrega o catálogo quando termina de medir (GET dá 409 NO_SCAN antes disso).
@@ -364,7 +382,7 @@ ctx.startClean = async (items) => {
   const meta = new Map();
   for (const x of items) {
     const e = ctx.index.get(x.id);
-    if (e) meta.set(x.id, { name: e.item.name, project: e.item.project && !e.item.name.includes(e.item.project.name) ? e.item.project.name : null, size: e.item.size, mode: x.mode, confirmPermanent: x.confirmPermanent, needsAdmin: e.item.needsAdmin });
+    if (e) meta.set(x.id, { name: e.item.name, project: e.item.project && !e.item.name.includes(e.item.project.name) ? e.item.project.name : null, size: e.item.size, mode: x.mode, confirmPermanent: x.confirmPermanent, confirmInUse: x.confirmInUse, needsAdmin: e.item.needsAdmin });
   }
   try {
     const r = await api.clean(items);
@@ -398,7 +416,7 @@ ctx.cleaned = async (job) => {
   ctx.view.reload?.();
 };
 
-ctx.retry = (ids, job) => ctx.startClean(ids.map((id) => ({ id, mode: job.meta.get(id)?.mode || 'trash', confirmPermanent: job.meta.get(id)?.confirmPermanent })));
+ctx.retry = (ids, job) => ctx.startClean(ids.map((id) => ({ id, mode: job.meta.get(id)?.mode || 'trash', confirmPermanent: job.meta.get(id)?.confirmPermanent, confirmInUse: job.meta.get(id)?.confirmInUse })));
 ctx.drop = (meta) => { for (const id of meta.keys()) selection.remove(id); ctx.updateSelBar(); };
 
 // ---------- eventos do servidor ----------
