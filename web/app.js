@@ -14,6 +14,7 @@ import { renderScan, renderLarge } from './views/scan.js';
 import { renderClean } from './views/clean.js';
 import { renderMemory } from './views/memory.js';
 import { renderStartup } from './views/startup.js';
+import { renderHealth } from './views/health.js';
 import { openCleanModal, confirmDialog } from './views/modal.js';
 
 // ---------- token ----------
@@ -32,7 +33,7 @@ function readToken() {
 const query = new URLSearchParams(location.search);
 const token = readToken();
 const useMock = !token && query.get('mock') === '1';
-const api = token ? createApi(token) : useMock ? createMockApi({ adminDeclined: query.get('admin') === 'declined' }) : null;
+const api = token ? createApi(token) : useMock ? createMockApi({ adminDeclined: query.get('admin') === 'declined', health: query.get('health') }) : null;
 
 // ---------- tema ----------
 function applyTheme(theme) {
@@ -83,7 +84,7 @@ ctx.toast = toast;
 // ---------- roteamento ----------
 function parseRoute() {
   const [r, p] = (location.hash.replace(/^#\/?/, '') || 'summary').split('/');
-  const known = ['summary', 'map', 'cat', 'large', 'scan', 'clean', 'memory', 'startup'];
+  const known = ['summary', 'map', 'cat', 'large', 'scan', 'clean', 'memory', 'startup', 'health'];
   return { route: known.includes(r) ? r : 'summary', param: p || null };
 }
 
@@ -96,7 +97,7 @@ ctx.render = ({ focus = false } = {}) => {
   const views = {
     summary: () => renderSummary(ctx), map: () => renderMap(ctx),
     cat: () => renderCategory(ctx, param), large: () => renderLarge(ctx), scan: () => renderScan(ctx), clean: () => renderClean(ctx),
-    memory: () => renderMemory(ctx), startup: () => renderStartup(ctx, param),
+    memory: () => renderMemory(ctx), startup: () => renderStartup(ctx, param), health: () => renderHealth(ctx, param),
   };
   const el = views[route]();
   clear(mainEl).append(el);
@@ -142,7 +143,8 @@ function renderNav() {
     h('li', null, link('#/large', 'file', t('nav.large'), cur('large'))),
     h('li', null, link('#/scan', 'search', t('nav.scanShort'), cur('scan'))),
     h('li', null, link('#/memory', 'memory', t('nav.memory'), cur('memory'))),
-    h('li', null, link('#/startup', 'power', t('nav.startup'), cur('startup')))));
+    h('li', null, link('#/startup', 'power', t('nav.startup'), cur('startup'))),
+    h('li', null, link('#/health', 'pulse', t('nav.health'), cur('health')))));
 }
 
 // ---------- barra de seleção ----------

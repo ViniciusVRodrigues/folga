@@ -69,7 +69,7 @@ O mesmo aviso não se repete em 24 h.
 **Registro.** Fica em `%LOCALAPPDATA%\folga\auto`:
 - `acoes.jsonl`, com tudo o que saiu;
 - `relatorio.md`, com a última execução;
-- `historico.csv`, com o espaço livre por execução;
+- `historico.csv`, com o espaço livre, o disco do Docker e a memória por execução;
 - `tamanhos.csv`, com o tamanho de cada subpasta das pastas em `"medir"`. O relatório mostra o que mais cresceu desde a execução anterior.
 
 Exemplo de `auto.json`:
@@ -106,6 +106,12 @@ A tela **Memória** mostra o que segura a memória do PC e o que dá para alivia
 - **Memória reservada (commit) e RAM**, com o limite e os programas que mais reservam.
 - **Servidores de desenvolvimento abertos** (Node, Vite, Java, Python e outros que escutam uma porta), com pasta, porta e há quanto tempo estão abertos. Você encerra um a um, com confirmação. Processos do sistema, do Claude, do Docker e do próprio folga nunca são oferecidos, e um servidor aberto por uma sessão do Claude ainda ativa aparece travado.
 - **WSL e Docker e arquivo de paginação:** teto, uso e recomendação, só como orientação. O folga mostra os passos e o texto para copiar, e nunca altera o `.wslconfig` nem a paginação.
+
+## Saúde
+A tela **Saúde** lê os registros do modo automático e mostra como o PC vem mudando. Ela não altera nada.
+- **Disco livre, disco do Docker e memória ao longo do tempo**, com a meta e o nível crítico da sua configuração.
+- **O que mais cresceu** entre duas medições de pastas. Precisa de `"medir"` na configuração.
+- **O que a rotina liberou:** o que saiu do disco, o que foi para a Lixeira e o que foi liberado dentro do Docker. O que foi só simulado aparece à parte.
 
 ## Inicialização
 A tela **Inicialização** mostra o que abre com o Windows e o que fica em segundo plano: programas, pasta Inicializar, aplicativos da Store, tarefas agendadas no logon e serviços que não são da Microsoft. Cada item diz o que é, de quem é, quanta memória usa agora e o que muda ao desligar.
