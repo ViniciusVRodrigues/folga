@@ -126,13 +126,13 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
   try { estado = JSON.parse(fs.readFileSync(estadoFile, 'utf8')); } catch { /* primeira vez */ }
   const busy = agora ? async () => null : deps.busy || ((o) => busyReason(cfg, o));
   if (!agora && now - (estado.ultimaCompleta || 0) < cfg.intervaloHoras * HOUR) return { adiado: 'já rodou há pouco', naoComecou: true };
-  const motivo = await busy({ durante: false });
+  const free = deps.freeBytes || (() => freeBytes(cfg.unidade));
+  const motivo = await busy({ durante: false, critico: (await free()) < cfg.criticoGB * GB });
   if (motivo) return { adiado: motivo, naoComecou: true };
   const pausar = pauseCheck(() => busy({ durante: true }), deps.pausaMs);
   const unlock = lock(path.join(cfg.dados, 'auto.lock'));
   if (!unlock) return { ocupado: true };
   try {
-    const free = deps.freeBytes || (() => freeBytes(cfg.unidade));
     const notify = deps.notify || notifyDefault;
     const acoes = [];
     const quando = stamp(new Date(now));

@@ -64,7 +64,7 @@ O navegador abre sozinho em `http://127.0.0.1:<porta>`. Para escolher a porta: `
 
 O mesmo aviso não se repete em 24 h.
 
-**Não atrapalha quem está usando o PC.** Roda na prioridade mais baixa e não começa se houve teclado ou mouse nos últimos `"ociosoMin"` minutos (10), se a CPU passa de `"cpuMax"` % (50) ou se há menos de `"ramLivreGB"` GB de RAM livre (4). Se a pessoa volta no meio, para no próximo passo e deixa o resto para depois. Com `"intervaloHoras"`, espera esse tempo depois de uma rodada completa. Use `--agora` para rodar assim mesmo.
+**Não atrapalha quem está usando o PC.** Roda na prioridade mais baixa e não começa se houve teclado ou mouse nos últimos `"ociosoMin"` minutos (10), se a CPU passa de `"cpuMax"` % (50) ou se há menos de `"ramLivreGB"` GB de RAM livre (4). Abaixo de `"criticoGB"`, a CPU ocupada deixa de adiar. Se a pessoa volta no meio, para no próximo passo e deixa o resto para depois. Com `"intervaloHoras"`, espera esse tempo depois de uma rodada completa. Use `--agora` para rodar assim mesmo.
 
 **Registro.** Fica em `%LOCALAPPDATA%\folga\auto`:
 - `acoes.jsonl`, com tudo o que saiu;

@@ -226,6 +226,13 @@ test('PC em uso: não começa; se a pessoa volta no meio, para sem apagar nem gr
   assert.equal(forcado.worktrees.find((w) => w.path === s.wt).decision, 'removido');
 });
 
+test('disco crítico: a rotina começa mesmo com a CPU ocupada; com folga, adia', async () => {
+  const s = setup('critico-cpu');
+  const run = (livreGB) => runAuto({ configPath: s.configPath, env: s.env, deps: { ...deps(livreGB, []), busy: async ({ critico }) => (critico ? null : 'CPU ocupada') } });
+  assert.equal((await run(200)).adiado, 'CPU ocupada');
+  assert.equal((await run(10)).naoComecou, undefined);
+});
+
 test('intervaloHoras: depois de uma rodada completa, a próxima espera', async () => {
   const s = setup('intervalo', { remover: true, intervaloHoras: 12 });
   const run = (horas) => runAuto({ configPath: s.configPath, env: s.env, now: Date.now() + horas * 3600000, deps: deps(200, []) });
@@ -243,4 +250,9 @@ test('quando ceder o PC: uso recente, ociosidade ilegível, RAM curta ou CPU ocu
   assert.equal(await why({ freeRam: () => GB }), 'pouca RAM livre');
   assert.equal(await why({ cpuPct: async () => 90 }), 'CPU ocupada');
   assert.equal(await why({ cpuPct: async () => 90 }, { durante: true }), null);
+  // disco crítico: a CPU deixa de adiar; a pessoa e a RAM continuam mandando
+  const critico = { critico: true };
+  assert.equal(await why({ cpuPct: async () => 90 }, critico), null);
+  assert.equal(await why({ idleSeconds: async () => 30 }, critico), 'PC em uso');
+  assert.equal(await why({ freeRam: () => GB }, critico), 'pouca RAM livre');
 });
