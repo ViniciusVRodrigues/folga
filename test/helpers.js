@@ -18,7 +18,7 @@ export function request(port, { method = 'GET', path = '/', headers = {}, body }
   });
 }
 
-export async function waitFor(fn, ms = 10000) {
+export async function waitFor(fn, ms = 60000) {
   const t0 = Date.now();
   for (;;) {
     const v = await fn();

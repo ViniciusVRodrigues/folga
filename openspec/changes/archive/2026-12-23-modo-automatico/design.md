@@ -84,4 +84,4 @@ Cada remoção passa pelo `checkPath`. O `protectedReason` passa a recusar `%LOC
 - **Trava:** um arquivo `auto.lock` impede duas execuções ao mesmo tempo.
 
 ## Agendamento
-Uma tarefa só, a cada 4 h e no logon, rodando `node <folga>/bin/folga.js auto`. A meta de 80 GB dá cerca de uma semana de margem no ritmo medido. A tarefa é registrada uma vez, com `schtasks` (ver README).
+Uma tarefa só, de hora em hora e no logon, rodando `node <folga>/bin/folga.js auto`. A rotina só começa com o PC parado e, com `intervaloHoras`, espera depois de uma rodada completa. A meta de 80 GB dá cerca de uma semana de margem no ritmo medido. A tarefa é registrada uma vez, com `schtasks` (ver README).

@@ -4,8 +4,8 @@
 |---|---|---|---|
 | FOLGA-1 | MVP: varredura, resumo, categorias de limpeza e limpeza segura (Windows) | Feito (PR #2, 25bbe36) | `openspec/changes/archive/2026-11-15-mvp-folga` · issue #1 |
 | FOLGA-2 | Varredura rápida no Windows (leitor em C#) e leitura como administrador | Feito (PR #4) | `openspec/changes/archive/2026-11-15-varredura-rapida` · issue #3 |
-| FOLGA-3 | Modo automático: meta de espaço livre, worktrees, Docker e instaladores | Fazendo (QA aprovou; falta a suíte completa e o PR) | `openspec/changes/modo-automatico` · issue #5 |
-| FOLGA-4 | Memória: o que segura o commit, tetos do WSL e do Docker, pagefile, servidores de desenvolvimento esquecidos | Fazendo (sessão própria) | `openspec/changes/memoria` · issue #6 |
+| FOLGA-3 | Modo automático: meta de espaço livre, worktrees, Docker e instaladores | Feito (PR #10 e fechamento; ligar a remoção espera a pessoa) | `openspec/changes/archive/2026-12-23-modo-automatico` · issue #5 |
+| FOLGA-4 | Memória: o que segura o commit, tetos do WSL e do Docker, pagefile, servidores de desenvolvimento esquecidos | Feito (PR #13, 821af48) | `openspec/changes/archive/2026-12-22-memoria` · issue #6 |
 | FOLGA-5 | Disco do Windows: Windows Update, cache de entrega, caches de navegador e de apps | Feito (PR #11, 53452a2) | `openspec/changes/archive/2026-12-22-disco-windows` · issue #7 |
 | FOLGA-6 | Inicialização e segundo plano: o que abre com o Windows e o que roda sem necessidade (a pessoa decide cada um) | Fazendo (sessão própria) | `openspec/changes/inicializacao` · issue #8 |
 | FOLGA-7 | Painel de saúde: disco, memória e Docker ao longo do tempo, a partir dos registros da rotina | Fazendo (sessão própria) | `openspec/changes/painel-saude` · issue #9 |

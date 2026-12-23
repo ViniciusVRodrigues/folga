@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { runAuto } from '../src/auto/run.js';
+import { busyReason } from '../src/auto/busy.js';
 
 const GB = 1024 ** 3;
 const DAY = 86400000;
@@ -56,6 +57,7 @@ function deps(freeGB, calls) {
     docker: async () => false,
     command: async () => ({ ok: true }),
     vhdxBytes: 0,
+    busy: async () => null,
     worktrees: { claudeProjects: path.join(tmp, '_sem-transcricoes'), fetch: false, prLookup: async () => false },
   };
 }
@@ -194,4 +196,63 @@ test('"medir" grava o tamanho por pasta e o relatório mostra o que mais cresceu
   assert.equal(res.cresceram[0].caminho, path.join(raiz, 'cresce'));
   assert.ok(!res.cresceram.some((r) => r.caminho.endsWith('parada')));
   assert.match(fs.readFileSync(path.join(s.dados, 'tamanhos.csv'), 'utf8'), /cresce,\d+/);
+});
+
+test('trava: execução em andamento segura a próxima; trava de processo morto não', async () => {
+  const s = setup('trava');
+  fs.mkdirSync(s.dados, { recursive: true });
+  const trava = path.join(s.dados, 'auto.lock');
+  const run = () => runAuto({ configPath: s.configPath, env: s.env, deps: deps(200, []) });
+  fs.writeFileSync(trava, String(process.pid));
+  assert.equal((await run()).ocupado, true);
+  const morto = Number(execFileSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }));
+  fs.writeFileSync(trava, String(morto));
+  assert.equal((await run()).ocupado, undefined);
+  assert.equal(fs.existsSync(trava), false);
+});
+
+test('PC em uso: não começa; se a pessoa volta no meio, para sem apagar nem gravar medição pela metade', async () => {
+  const s = setup('em-uso', { remover: true, medir: [path.join(tmp, 'em-uso', 'code')] });
+  const run = (busy, extra) => runAuto({ configPath: s.configPath, env: s.env, now: Date.now() + 10 * DAY, ...extra, deps: { ...deps(10, []), pausaMs: 0, busy } });
+  const res = await run(async () => 'PC em uso');
+  assert.deepEqual([res.adiado, res.naoComecou], ['PC em uso', true]);
+  assert.ok(fs.existsSync(s.wt) && !fs.existsSync(path.join(s.dados, 'relatorio.md')));
+
+  const meio = await run(async ({ durante }) => (durante ? 'PC em uso' : null));
+  assert.equal(meio.adiado, 'PC em uso');
+  assert.ok(fs.existsSync(s.wt) && !fs.existsSync(path.join(s.dados, 'tamanhos.csv')));
+
+  const forcado = await run(async () => 'PC em uso', { agora: true });
+  assert.equal(forcado.worktrees.find((w) => w.path === s.wt).decision, 'removido');
+});
+
+test('disco crítico: a rotina começa mesmo com a CPU ocupada; com folga, adia', async () => {
+  const s = setup('critico-cpu');
+  const run = (livreGB) => runAuto({ configPath: s.configPath, env: s.env, deps: { ...deps(livreGB, []), busy: async ({ critico }) => (critico ? null : 'CPU ocupada') } });
+  assert.equal((await run(200)).adiado, 'CPU ocupada');
+  assert.equal((await run(10)).naoComecou, undefined);
+});
+
+test('intervaloHoras: depois de uma rodada completa, a próxima espera', async () => {
+  const s = setup('intervalo', { remover: true, intervaloHoras: 12 });
+  const run = (horas) => runAuto({ configPath: s.configPath, env: s.env, now: Date.now() + horas * 3600000, deps: deps(200, []) });
+  assert.equal((await run(0)).naoComecou, undefined);
+  assert.equal((await run(1)).naoComecou, true);
+  assert.equal((await run(13)).naoComecou, undefined);
+});
+
+test('quando ceder o PC: uso recente, ociosidade ilegível, RAM curta ou CPU ocupada', async () => {
+  const cfg = { ociosoMin: 10, cpuMax: 50, ramLivreGB: 4 };
+  const why = (x, o) => busyReason(cfg, { ...o, sensors: { idleSeconds: async () => 3600, cpuPct: async () => 5, freeRam: () => 16 * GB, ...x } });
+  assert.equal(await why({}), null);
+  assert.equal(await why({ idleSeconds: async () => 30 }), 'PC em uso');
+  assert.equal(await why({ idleSeconds: async () => { throw new Error('x'); } }), 'PC em uso');
+  assert.equal(await why({ freeRam: () => GB }), 'pouca RAM livre');
+  assert.equal(await why({ cpuPct: async () => 90 }), 'CPU ocupada');
+  assert.equal(await why({ cpuPct: async () => 90 }, { durante: true }), null);
+  // disco crítico: a CPU deixa de adiar; a pessoa e a RAM continuam mandando
+  const critico = { critico: true };
+  assert.equal(await why({ cpuPct: async () => 90 }, critico), null);
+  assert.equal(await why({ idleSeconds: async () => 30 }, critico), 'PC em uso');
+  assert.equal(await why({ freeRam: () => GB }, critico), 'pouca RAM livre');
 });

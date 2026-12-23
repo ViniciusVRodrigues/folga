@@ -273,10 +273,11 @@ async function removeOne(o, links) {
 /**
  * Avalia e (com `remover: true`) remove os worktrees seguros sob `roots`.
  * Devolve { worktrees: [...], repos: [...] }; `decision` ∈ removido | removeria | fica | falhou.
+ * `pausar` devolve um motivo quando é hora de ceder o PC: o que ainda não foi decidido fica (`adiado`).
  */
 export async function runWorktrees({
   roots, excluir = [], refaziveis = [], diasParado = 3, remover = false, now = Date.now(),
-  claudeProjects = path.join(os.homedir(), '.claude', 'projects'), prLookup = ghMergedPr, fetch = true, log = () => {},
+  claudeProjects = path.join(os.homedir(), '.claude', 'projects'), prLookup = ghMergedPr, fetch = true, log = () => {}, pausar = async () => null,
 } = {}) {
   const principals = new Map();
   const ctx = {
@@ -298,8 +299,14 @@ export async function runWorktrees({
   ctx.worktreeDirs = lists.flatMap(([repo, list]) => list.map((w) => path.resolve(w.path)).filter((p) => key(p) !== key(repo)));
   const all = []; // todos os worktrees, principal incluso, para ver links
   const results = [];
+  // avaliação pela metade não decide nada: sem ver todos os links, não dá para saber quem é alvo
+  const adiar = () => {
+    for (const o of results) if (o.decision === 'candidato') Object.assign(o, { decision: 'fica', reason: 'adiado' });
+    return { worktrees: results, repos };
+  };
   for (const [repo, list] of lists) {
     for (const wt of list) {
+      if (await pausar()) return adiar();
       const p = path.resolve(wt.path);
       all.push(p);
       if (key(p) === key(repo) || wt.bare) continue;
@@ -309,7 +316,10 @@ export async function runWorktrees({
   }
   // links de todos os worktrees que existem
   const linksOf = new Map();
-  for (const p of all) if (fs.existsSync(p)) linksOf.set(key(p), await scanLinks(p));
+  for (const p of all) {
+    if (await pausar()) return adiar();
+    if (fs.existsSync(p)) linksOf.set(key(p), await scanLinks(p));
+  }
   dbg('links lidos');
   const ownerOf = (p) => all.filter((w) => isInside(p, w)).sort((a, b) => b.length - a.length)[0] || null;
   const cands = new Set(results.filter((o) => o.decision === 'candidato').map((o) => key(o.path)));
@@ -339,6 +349,7 @@ export async function runWorktrees({
   const order = results.filter((o) => o.decision === 'candidato');
   order.sort((a, b) => (incoming.get(key(a.path))?.has(key(b.path)) ? 1 : 0) - (incoming.get(key(b.path))?.has(key(a.path)) ? 1 : 0));
   for (const o of order) {
+    if (await pausar()) return adiar();
     if (o.reason === 'sumiu') {
       // a pasta sumiu, mas o commit está no repositório: guarda o HEAD solto antes de tirar o registro
       if (!remover) { o.decision = 'removeria'; continue; }
