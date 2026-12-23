@@ -8,7 +8,7 @@ export function register(router, ctx) {
   let reading = null;
   const needWindows = () => { if (!deps.supported) throw new HttpError(501, 'UNSUPPORTED', 'A leitura de memória só existe no Windows.'); };
 
-  if (ctx.index && deps.supported) ctx.warm.push(() => readMemory(deps, secret)); // a primeira leitura carrega o leitor e pergunta ao WSL
+  if (ctx.index && deps.supported) ctx.warmNext.push(() => readMemory(deps, secret)); // a primeira leitura carrega o leitor e pergunta ao WSL
 
   router.get('/api/memory', async () => {
     needWindows();

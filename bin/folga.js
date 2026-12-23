@@ -14,12 +14,13 @@ if (args[0] === '--conferir') {
 }
 
 /** Atualiza e, se mudou de versão, roda este mesmo comando nela. FOLGA_ATUALIZADO evita repetir. */
-async function updateAndRerun() {
+async function updateAndRerun({ fetch = true } = {}) {
   if (args.includes('--sem-atualizar') || process.env.FOLGA_ATUALIZADO) return;
   let r;
   try {
-    const { updateSelf } = await import('../src/update.js');
-    r = await updateSelf();
+    const { updateSelf, updateWaiting } = await import('../src/update.js');
+    if (!fetch && !updateWaiting()) return;
+    r = await updateSelf({ fetch });
   } catch (e) { r = { updated: false, reason: `não abriu a atualização (${e.message})` }; }
   if (!r.updated) {
     if (/abriu|diferentes/.test(r.reason)) console.log(`folga: ${r.reason}.`);
@@ -65,7 +66,7 @@ if (args[0] === 'auto') {
   }
 }
 
-await updateAndRerun();
+await updateAndRerun({ fetch: false }); // só o que já foi baixado: abrir não espera a rede
 
 const { execFile } = await import('node:child_process');
 const { startServer } = await import('../src/server.js');
@@ -81,7 +82,11 @@ if (i !== -1) {
 }
 const noOpen = args.includes('--no-open');
 
-const srv = await startServer({ port, ...fastParts() });
+const srv = await startServer({ port, ...fastParts() }).catch(async (e) => {
+  // esta versão não abriu: já busca outra, senão ela nunca seria trocada
+  if (!args.includes('--sem-atualizar')) await (await import('../src/update.js')).lookForUpdate();
+  throw e;
+});
 console.log(`folga rodando em ${srv.url}`);
 
 if (!noOpen && process.platform === 'win32') {
@@ -89,7 +94,11 @@ if (!noOpen && process.platform === 'win32') {
   execFile('cmd', ['/c', 'start', '', srv.url], { windowsHide: true }, () => {});
 }
 
-srv.warm();
+srv.warm().then(async () => {
+  if (args.includes('--sem-atualizar')) return;
+  const { lookForUpdate } = await import('../src/update.js');
+  if (await lookForUpdate()) console.log('folga: há versão nova; ela entra na próxima vez que você abrir.');
+}).catch(() => {});
 
 const stop = () => { srv.close().then(() => process.exit(0)); };
 process.on('SIGINT', stop);
