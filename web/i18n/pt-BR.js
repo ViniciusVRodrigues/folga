@@ -155,6 +155,7 @@ export const messages = {
   'map.breadcrumb': 'Caminho',
   'map.folderTotal': 'Total: {size}',
   'map.partial': 'Varredura parcial',
+  'map.stale': 'Leitura de {when}. Atualizando…',
   'map.noAccess': 'Sem acesso',
   'map.noAccessShort': 'Sem acesso',
   'map.unreadable': { one: '{n} pasta sem acesso', other: '{n} pastas sem acesso' },

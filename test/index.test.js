@@ -32,6 +32,7 @@ test('índice acompanha o disco pelo diário e bate com a leitura completa', { s
   t.after(async () => { await host.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
   const same = async (msg) => {
+    await ix.tree(root);
     for (const p of [root, ...fs.readdirSync(root).map((n) => at(n)).filter((p) => fs.lstatSync(p).isDirectory())]) {
       const real = await walkJs(p);
       const got = await ix.size(p);
@@ -68,6 +69,22 @@ test('índice acompanha o disco pelo diário e bate com a leitura completa', { s
   assert.equal((await ix.refresh(root, { mode: 'delta' })).state, 'ready');
   await same('depois de reabrir');
 
+  // ajudante que cai no meio do uso: o próximo pedido abre outro, já com o índice
+  const before = await ix.tree(root);
+  host.kill();
+  assert.equal(ix.has(root), false);
+  assert.deepEqual(await ix.tree(root), before);
+  await same('depois de o ajudante cair');
+
+  // parado, o ajudante sai e devolve a memória; o próximo pedido o traz de volta
+  await host.close();
+  host = createHost({ dir, idleMs: 100 });
+  ix = createIndex(host);
+  await ix.refresh(root, { mode: 'delta' });
+  while (ix.has(root)) await new Promise((r) => { setTimeout(r, 50); });
+  write(at('enquanto parado.bin'), 777);
+  await same('depois de parado');
+
   // arquivo de índice estragado não derruba nada: lê de novo
   await host.close();
   const saved = path.join(dir, fs.readdirSync(dir).find((n) => n.endsWith('.bin')));
@@ -87,9 +104,10 @@ test('mapa e limpeza respondem o mesmo com e sem o índice', { skip: !win, timeo
   write(at('dev', 'app', 'node_modules', 'x', 'i.js'), 70000);
   write(at('dev', 'solto', 'dist', 'sem-marcador.js'), 70000);
   write(at('dev', 'trava.hprof'), 9000);
+  write(at('modelos', 'fundo', 'outra.dmp'), 9000);
   write(at('Temp', 'lixo.tmp'), 30000);
   const env = { LOCALAPPDATA: pc, APPDATA: at('roaming'), USERPROFILE: at('home'), TEMP: at('Temp'), SystemRoot: at('win'), SystemDrive: 'C:', ProgramData: at('pd') };
-  const catalog = { env, devRoots: [at('dev')], modelDirs: [], steamRoots: [] };
+  const catalog = { env, devRoots: [at('dev')], modelDirs: [at('modelos')], steamRoots: [] };
   const host = createHost({ dir: path.join(tmp, 'cache') });
   const shelf = createShelf(path.join(tmp, 'cache'));
   const open = (extra) => startServer({ catalog, ...extra });
@@ -112,7 +130,7 @@ test('mapa e limpeza respondem o mesmo com e sem o índice', { skip: !win, timeo
   t.after(async () => { await plain.close(); await fast.close(); await host.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
   const a = await measured(plain);
-  assert.ok(a.length >= 3, 'temporários, node_modules e dump');
+  assert.ok(a.length >= 4, 'temporários, node_modules e os dois dumps');
   assert.deepEqual(await measured(fast), a);
   assert.ok(index.has(pc));
   for (const p of [pc, at('dev')]) {

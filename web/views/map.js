@@ -5,6 +5,7 @@ import { formatBytes, formatInt, formatPercent, middleEllipsis } from '../lib/fo
 import { squarify, groupSmall } from '../lib/treemap.js';
 
 const LIMIT = 200;
+const whenFmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 export function crumbs(rootPath, path) {
   const base = rootPath.replace(/\\+$/, '');
@@ -106,6 +107,7 @@ function done(ctx, root) {
         h('button', { class: 'btn', type: 'button', onclick: () => ctx.startScan(scan.rootPath) }, icon('refresh'), t('map.rescan'))),
       h('div', { class: 'map-meta' },
         h('span', { class: 'num strong' }, t('map.folderTotal', { size: formatBytes(d.size) })),
+        scan.stale ? h('span', { class: 'muted', role: 'status' }, t('map.stale', { when: whenFmt.format(new Date(scan.stale)) })) : null,
         d.partial || scan.partial ? h('span', { class: 'badge risk-medium' }, icon('alert-triangle'), t('map.partial')) : null,
         d.noAccess ? h('span', { class: 'badge risk-high' }, icon('lock'), t('map.noAccess')) : null,
         scan.unreadable ? h('span', { class: 'muted small' }, t('map.unreadable', { n: scan.unreadable })) : null,

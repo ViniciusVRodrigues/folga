@@ -10,18 +10,29 @@ const keyOf = (p) => { const k = path.win32.resolve(p).toLowerCase(); return k.e
 
 /** `system`: a raiz que o programa mantém em dia (a unidade do Windows). */
 export function createIndex(host, { system = (process.env.SystemDrive || 'C:') + '\\' } = {}) {
-  const ready = new Set(); // raízes com índice aberto
-  const rootOf = (p) => { const k = keyOf(p); return [...ready].find((r) => k.startsWith(r)) || null; };
-  const has = (p) => !!rootOf(p);
+  const ready = new Map(); // raízes com índice aberto: chave -> como foi pedida
+  const rootOf = (p) => { const k = keyOf(p); return [...ready].find(([r]) => k.startsWith(r))?.[1] || null; };
+  let epoch = host.epoch;
+  const has = (p) => host.epoch === epoch && !!rootOf(p);
+
+  /** Se o ajudante saiu, o próximo pedido abre outro: recarrega nele os índices que estavam abertos. */
+  async function reopen() {
+    if (host.epoch === epoch) return;
+    epoch = host.epoch;
+    const roots = [...ready.values()];
+    ready.clear();
+    for (const r of roots) await refresh(r, { wait: false });
+  }
   const call = async (cmd, args, opts) => { await host.load('FolgaIndex', SOURCE); return host.call(cmd, args, opts); };
-  const query = (cmd, ...args) => call('query', [cmd, ...args]);
+  const query = async (cmd, ...args) => { await reopen(); return call('query', [cmd, ...args]); };
 
   async function status(root) {
     const f = (await call('status', [root]))[0].split('\t');
     if (f[0] === 'none') return { state: 'none' };
-    const s = { state: f[0], files: +f[1], dirs: +f[2], bytes: +f[3], unreadable: +f[4] };
-    if (f[0] === 'building') return { ...s, current: name(f.slice(5, -1).join('\t')), previous: f.at(-1) === '1' };
-    return { ...s, builtAt: +f[5] };
+    // `readAt`: até quando o índice aberto está em dia
+    const s = { state: f[0], readAt: +f.at(-1), files: +f[1], dirs: +f[2], bytes: +f[3], unreadable: +f[4] };
+    if (f[0] === 'building') return { ...s, current: name(f.slice(5, -1).join('\t')) };
+    return s;
   }
 
   /**
@@ -30,10 +41,11 @@ export function createIndex(host, { system = (process.env.SystemDrive || 'C:') +
    * Devolve { state: 'ready' | 'building' | 'stale' | 'cancelled', reread, full }.
    */
   async function refresh(root, { mode = 'auto', wait = true, signal, onProgress } = {}) {
+    if (host.epoch !== epoch) { epoch = host.epoch; ready.clear(); }
     const f = (await call('refresh', [root, host.dir, THREADS, mode]))[0].split('\t');
     if (f[0] === 'stale') return { state: 'stale', full: false };
-    if (f[0] === 'ok') { ready.add(keyOf(root)); return { state: 'ready', reread: +f[1], full: false }; }
-    if ((await status(root)).previous) ready.add(keyOf(root));
+    if (f[0] === 'ok') { ready.set(keyOf(root), root); return { state: 'ready', reread: +f[1], full: false }; }
+    if ((await status(root)).readAt) ready.set(keyOf(root), root);
     if (!wait) return { state: 'building', full: true };
     for (;;) {
       if (signal?.aborted) await call('cancel', [root]);
@@ -42,7 +54,7 @@ export function createIndex(host, { system = (process.env.SystemDrive || 'C:') +
       else {
         if (signal?.aborted) return { state: 'cancelled', full: true };
         if (s.state === 'none') throw new Error('o índice não pôde ser lido');
-        ready.add(keyOf(root));
+        ready.set(keyOf(root), root);
         return { state: 'ready', full: true };
       }
       await delay(200);
@@ -92,10 +104,12 @@ export function createIndex(host, { system = (process.env.SystemDrive || 'C:') +
     });
   }
 
-  /** Pastas com nome de artefato e arquivos especiais sob `root`. */
+  /** Pastas com nome de artefato e arquivos especiais sob `root`, ou null se não está no índice. */
   async function dev(root, { depth, names, dirs = true }) {
+    const rows = await query('dev', depth, names.join('|'), root, dirs ? 1 : 0);
+    if (!rows.length) return null;
     const out = { artifacts: [], files: [] };
-    for (const l of await query('dev', depth, names.join('|'), root, dirs ? 1 : 0)) {
+    for (const l of rows.slice(1)) {
       const f = l.split('\t');
       if (f[0] === 'A') out.artifacts.push({ project: name(f[1]), name: name(f[2]) });
       else out.files.push(name(f.slice(2).join('\t')));

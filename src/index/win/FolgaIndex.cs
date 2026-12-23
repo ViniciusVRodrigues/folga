@@ -41,6 +41,10 @@ public class FolgaIndex
     [DllImport("kernel32.dll")]
     static extern bool FindClose(IntPtr h);
 
+    // Nomes repetidos (node_modules, src, dist...) dividem a mesma string.
+    Dictionary<string, string> names = new Dictionary<string, string>();
+    string Same(string s) { string o; if (names.TryGetValue(s, out o)) return o; names[s] = s; return s; }
+
     // ---------- dados: uma posição por pasta; o pai sempre vem antes do filho ----------
     int n;
     long[] frn, mtime, size, alloc, newest;
@@ -96,7 +100,7 @@ public class FolgaIndex
                 Array.Resize(ref frn, c); Array.Resize(ref mtime, c); Array.Resize(ref size, c); Array.Resize(ref alloc, c); Array.Resize(ref newest, c);
                 Array.Resize(ref parent, c); Array.Resize(ref files, c); Array.Resize(ref name, c); Array.Resize(ref flag, c);
             }
-            frn[n] = id; mtime[n] = mt; parent[n] = par; name[n] = nm;
+            frn[n] = id; mtime[n] = mt; parent[n] = par; name[n] = Same(nm);
             byFrn[id] = n;
             return n++;
         }
@@ -322,6 +326,7 @@ public class FolgaIndex
             if (!links.TryGetValue(ids[i], out l)) { links[ids[i]] = l = new List<Link>(); AddLink(l, seen[(int)(pos[i - 1] >> 32)][(int)pos[i - 1]]); }
             AddLink(l, seen[(int)(pos[i] >> 32)][(int)pos[i]]);
         }
+        names = new Dictionary<string, string>();
         builtAt = DateTime.UtcNow.ToFileTimeUtc();
         Totals();
     }
@@ -352,6 +357,7 @@ public class FolgaIndex
         if (journalId == 0 || !QueryJournal(out id, out first, out next) || id != journalId || nextUsn < first) return -1;
         var changed = new HashSet<long>(); var linked = new HashSet<long>();
         if (!Changes(nextUsn, changed, linked)) return -1;
+        builtAt = DateTime.UtcNow.ToFileTimeUtc();
         var todo = new HashSet<int>();
         foreach (var f in changed) { int i; if (byFrn.TryGetValue(f, out i)) todo.Add(i); }
         if (todo.Count == 0) return 0;
@@ -433,7 +439,13 @@ public class FolgaIndex
     void Totals()
     {
         int m = n;
-        var s = new long[m]; var a = new long[m]; var fs = new int[m]; var ds = new int[m]; var fc = new int[m]; var ns = new int[m];
+        if (tSize == null || tSize.Length < m) // reaproveita: são dezenas de MB num disco grande
+        {
+            int c = m + m / 16;
+            tSize = new long[c]; tAlloc = new long[c]; tFiles = new int[c]; tDirs = new int[c]; firstChild = new int[c]; nextSibling = new int[c];
+        }
+        long[] s = tSize, a = tAlloc; int[] fs = tFiles, ds = tDirs, fc = firstChild, ns = nextSibling;
+        Array.Clear(ds, 0, m);
         Array.Copy(size, s, m); Array.Copy(alloc, a, m); Array.Copy(files, fs, m);
         for (int i = 0; i < m; i++) fc[i] = ns[i] = -1;
         foreach (var l in links.Values)
@@ -450,7 +462,6 @@ public class FolgaIndex
             s[p] += s[i]; a[p] += a[i]; fs[p] += fs[i]; ds[p] += ds[i] + 1;
             ns[i] = fc[p]; fc[p] = i;
         }
-        tSize = s; tAlloc = a; tFiles = fs; tDirs = ds; firstChild = fc; nextSibling = ns;
     }
 
     // ---------- consultas ----------
@@ -559,6 +570,7 @@ public class FolgaIndex
         int d = Find(path);
         if (d < 0) return "";
         var o = new StringBuilder();
+        Row(o, "I"); // está no índice, mesmo sem nada para listar
         var inside = new HashSet<int>();
         var st = new Stack<KeyValuePair<int, int>>(); st.Push(new KeyValuePair<int, int>(d, 0));
         while (st.Count > 0)
@@ -609,6 +621,8 @@ public class FolgaIndex
         // compacta: tira as posições removidas, mantendo o pai antes do filho
         var map = new int[n]; int m = 0;
         for (int i = 0; i < n; i++) map[i] = Bit(flag[i], 2) ? -1 : m++;
+        foreach (var old in Directory.GetFiles(Path.GetDirectoryName(file), Path.GetFileName(file) + ".*.tmp")) // gravação interrompida
+            if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddMinutes(-10)) try { File.Delete(old); } catch { }
         string tmp = file + "." + Process.GetCurrentProcess().Id + ".tmp";
         using (var w = new BinaryWriter(new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20), new UTF8Encoding(false)))
         {
@@ -656,16 +670,16 @@ public class FolgaIndex
         {
             if (!File.Exists(file)) return false;
             var r = new Bytes(File.ReadAllBytes(file));
-            if (r.I() != VERSION || r.Ascii() != Root) return false;
+            if (r.I() != VERSION || !string.Equals(r.Ascii(), Root, StringComparison.OrdinalIgnoreCase)) return false;
             journalId = r.L(); nextUsn = r.L(); builtAt = r.L();
             int m = r.I();
-            Reserve(Math.Max(1024, m + m / 8));
+            Reserve(Math.Max(1024, m + m / 32));
             byFrn = new Dictionary<long, int>(m);
             for (n = 0; n < m; n++)
             {
                 int i = n;
                 frn[i] = r.L(); parent[i] = r.I(); mtime[i] = r.L(); size[i] = r.L(); alloc[i] = r.L(); newest[i] = r.L(); files[i] = r.I(); flag[i] = r.B();
-                name[i] = r.Name();
+                name[i] = Same(r.Name());
                 if (parent[i] >= i || (i > 0 && parent[i] < 0)) return false;
                 byFrn[frn[i]] = i;
             }
@@ -683,6 +697,8 @@ public class FolgaIndex
                 links[id] = l;
             }
             if (r.I() != VERSION || n == 0) return false;
+            r = null;
+            names = new Dictionary<string, string>(); // só serve para juntar os repetidos de uma leitura
             Totals();
             return true;
         }
@@ -717,7 +733,7 @@ public class FolgaIndex
             {
                 ix = new FolgaIndex(root, file, threads);
                 if (!ix.Load()) ix = null;
-                else open[root] = ix; // velho ou não, serve enquanto o novo é lido
+                else { open[root] = ix; GC.Collect(); } // velho ou não, serve enquanto o novo é lido
             }
             if (ix != null && !full)
             {
@@ -749,15 +765,15 @@ public class FolgaIndex
         }
     }
 
-    /// "building arquivos pastas bytes semAcesso atual temAnterior" | "ready arquivos pastas bytes semAcesso lidoEm" | "none"
+    /// "building arquivos pastas bytes semAcesso atual anteriorEmDiaAte" | "ready arquivos pastas bytes semAcesso emDiaAte" | "none"
     public static string Status(string root)
     {
-        FolgaIndex ix;
+        FolgaIndex ix, old;
         root = Norm(root);
         lock (gate)
         {
             if (building.TryGetValue(root, out ix))
-                return "building\t" + Interlocked.Read(ref ix.cFiles) + "\t" + Interlocked.Read(ref ix.cDirs) + "\t" + Interlocked.Read(ref ix.cBytes) + "\t" + Interlocked.Read(ref ix.cNoAccess) + "\t" + Enc(ix.current) + "\t" + (open.ContainsKey(root) ? 1 : 0);
+                return "building\t" + Interlocked.Read(ref ix.cFiles) + "\t" + Interlocked.Read(ref ix.cDirs) + "\t" + Interlocked.Read(ref ix.cBytes) + "\t" + Interlocked.Read(ref ix.cNoAccess) + "\t" + Enc(ix.current) + "\t" + (open.TryGetValue(root, out old) ? Ms(old.builtAt) : 0);
             if (!open.TryGetValue(root, out ix)) return "none";
             int na = 0;
             for (int i = 0; i < ix.n; i++) if (ix.flag[i] == 1) na++;

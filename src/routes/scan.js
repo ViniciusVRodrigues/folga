@@ -14,7 +14,7 @@ export function register(router, ctx) {
   /** Pelo índice: unidade inteira, ou pasta de uma unidade já indexada. null = varredura comum. */
   async function scanIndexed(root, { signal, onProgress }) {
     const ix = ctx.index;
-    if (!ix || !(DRIVE.test(root) || ix.has(root))) return null;
+    if (!ix || !(DRIVE.test(root) || ix.rootOf(root))) return null;
     const drive = ix.rootOf(root) || root;
     const t0 = performance.now();
     try {
@@ -29,10 +29,10 @@ export function register(router, ctx) {
   async function indexed(root, elapsedMs = 0) {
     const top = await ctx.index.tree(root);
     if (!top) return null;
-    const whole = DRIVE.test(root) ? await ctx.index.status(root) : null;
+    const { unreadable = 0 } = await ctx.index.size(root) || {};
     return {
       live: ctx.index, root: { path: top.path }, partial: false, admin: false, elapsedMs: Math.round(elapsedMs),
-      files: top.files, dirs: top.dirs, bytes: top.size, unreadable: whole?.unreadable || 0,
+      files: top.files, dirs: top.dirs, bytes: top.size, unreadable,
     };
   }
 
@@ -42,9 +42,10 @@ export function register(router, ctx) {
       const root = ctx.index.system;
       const r = await ctx.index.refresh(root, { wait: false });
       if (!ctx.index.has(root) && r.state === 'building') await ctx.index.refresh(root);
-      const show = async () => {
+      const show = async (stale = null) => {
         const result = await indexed(root);
         if (!result || (state.scan && !state.scan.auto)) return;
+        result.stale = stale; // leitura anterior, enquanto a nova é feita
         const id = state.scan?.id || 's' + (++state.seq);
         state.scan = {
           id, root, running: false, controller: new AbortController(), result, admin: false, auto: true,
@@ -52,8 +53,9 @@ export function register(router, ctx) {
         };
         events.broadcast('scan-done', summary(id, result));
       };
-      await show();
-      if (r.state === 'building') { await ctx.index.refresh(root); await show(); }
+      const old = r.state === 'building' && await ctx.index.status(root);
+      await show(old?.state === 'building' ? iso(old.readAt) : null);
+      if (old?.state === 'building') { await ctx.index.refresh(root); await show(); }
     });
   }
 
@@ -66,7 +68,7 @@ export function register(router, ctx) {
   const canElevate = process.platform === 'win32';
   const summary = (scanId, res, extra = {}) => ({
     scanId, partial: !!res?.partial, files: res?.files || 0, dirs: res?.dirs || 0, bytes: res?.bytes || 0,
-    unreadable: res?.unreadable || 0, elapsedMs: res?.elapsedMs || 0, admin: !!res?.admin, ...extra,
+    unreadable: res?.unreadable || 0, elapsedMs: res?.elapsedMs || 0, admin: !!res?.admin, stale: res?.stale || null, ...extra,
   });
 
   router.post('/api/scan', async ({ body }) => {
@@ -116,7 +118,7 @@ export function register(router, ctx) {
     const scan = state.scan;
     if (!scan) return { state: 'idle', root: null, progress: null, partial: false, admin: false, canElevate };
     const st = scan.running ? 'running' : scan.result ? 'done' : 'idle';
-    return { state: st, root: scan.root, progress: scan.progress || null, partial: !!(scan.result?.partial), admin: !!scan.admin, canElevate };
+    return { state: st, root: scan.root, progress: scan.progress || null, partial: !!(scan.result?.partial), admin: !!scan.admin, stale: scan.result?.stale || null, canElevate };
   });
 
   router.post('/api/scan/cancel', async () => {

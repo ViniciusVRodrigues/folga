@@ -23,7 +23,7 @@ function Import-Source([string]$type, [string]$path, [string]$sha, [string]$cach
   }
   if (-not $image) {
     [void][IO.Directory]::CreateDirectory($cache)
-    Get-ChildItem -LiteralPath $cache -Filter "$type-*.dll*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $cache -Filter "$type-*.dll*" -ErrorAction SilentlyContinue | Where-Object Name -NotLike '*.tmp.dll' | Remove-Item -Force -ErrorAction SilentlyContinue
     $tmp = Join-Path $cache "$type-$PID.tmp.dll"
     Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString($bytes)) -OutputAssembly $tmp
     $image = [IO.File]::ReadAllBytes($tmp)
@@ -40,7 +40,8 @@ while ($null -ne ($line = $stdin.ReadLine())) {
   $id, $cmd, $rest = $line -split "`t", 3
   $status = 'ok'
   try {
-    [string[]]$a = @($rest -split ',' | Where-Object { $_ } | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)) })
+    # argumento vazio continua sendo argumento: descartar mudaria a posição dos outros
+    [string[]]$a = @(if ($rest) { $rest -split ',' }) | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)) }
     $out = switch ($cmd) {
       'load' { Import-Source $a[0] $a[1] $a[2] $a[3]; '' }
       'refresh' { [FolgaIndex]::Refresh($a[0], $a[1], [int]$a[2], $a[3]) }

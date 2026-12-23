@@ -43,6 +43,6 @@ export async function keepIndex({ full = false, dir } = {}) {
   try {
     const ix = createIndex(host);
     const r = await ix.refresh(ix.system, { mode: 'delta' });
-    if (r.state === 'stale' && full) await ix.refresh(ix.system);
+    if (r.state === 'stale' && full) await ix.refresh(ix.system, { signal: AbortSignal.timeout(15 * 60 * 1000) });
   } catch { /* o programa lê o disco quando abrir */ } finally { await host.close(); }
 }
