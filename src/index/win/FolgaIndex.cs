@@ -59,6 +59,7 @@ public class FolgaIndex
     // ---------- derivados, refeitos a cada atualização ----------
     long[] tSize, tAlloc;
     int[] tFiles, tDirs, firstChild, nextSibling;
+    int[] tLinks; // quantos nomes repetidos há na pasta e embaixo dela
 
     public readonly string Root; // "C:\" (ou uma pasta, nos testes), sempre com a barra no fim
     readonly string file;
@@ -442,15 +443,17 @@ public class FolgaIndex
         if (tSize == null || tSize.Length < m) // reaproveita: são dezenas de MB num disco grande
         {
             int c = m + m / 16;
-            tSize = new long[c]; tAlloc = new long[c]; tFiles = new int[c]; tDirs = new int[c]; firstChild = new int[c]; nextSibling = new int[c];
+            tSize = new long[c]; tAlloc = new long[c]; tFiles = new int[c]; tDirs = new int[c]; firstChild = new int[c]; nextSibling = new int[c]; tLinks = new int[c];
         }
         long[] s = tSize, a = tAlloc; int[] fs = tFiles, ds = tDirs, fc = firstChild, ns = nextSibling;
         Array.Clear(ds, 0, m);
+        Array.Clear(tLinks, 0, m);
         Array.Copy(size, s, m); Array.Copy(alloc, a, m); Array.Copy(files, fs, m);
         for (int i = 0; i < m; i++) fc[i] = ns[i] = -1;
         foreach (var l in links.Values)
         {
             if (l.Count < 2) continue;
+            foreach (var k in l) tLinks[k.Dir]++;
             int own = 0;
             for (int k = 1; k < l.Count; k++) if (l[k].Dir < l[own].Dir) own = k;
             for (int k = 0; k < l.Count; k++) if (k != own) { s[l[k].Dir] -= l[k].Size; a[l[k].Dir] -= l[k].Alloc; fs[l[k].Dir]--; }
@@ -459,7 +462,7 @@ public class FolgaIndex
         {
             if (Bit(flag[i], 2)) continue;
             int p = parent[i];
-            s[p] += s[i]; a[p] += a[i]; fs[p] += fs[i]; ds[p] += ds[i] + 1;
+            s[p] += s[i]; a[p] += a[i]; fs[p] += fs[i]; ds[p] += ds[i] + 1; tLinks[p] += tLinks[i];
             ns[i] = fc[p]; fc[p] = i;
         }
     }
@@ -546,8 +549,10 @@ public class FolgaIndex
             }
             s[4] = mtime[kv.Key];
         }
+        bool any = false;
+        foreach (int i in mark.Keys) if (tLinks[i] > 1) any = true;
         var hit = new HashSet<int>();
-        foreach (var l in links.Values)
+        if (any) foreach (var l in links.Values)
         {
             if (l.Count < 2) continue;
             hit.Clear();

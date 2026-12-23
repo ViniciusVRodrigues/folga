@@ -26,10 +26,21 @@ async function resolve(v, L) {
   return typeof v === 'function' ? v(L) : v;
 }
 
-async function staticItem(def, L, exec) {
+// O Windows leva mais de 1 s para dizer o tamanho do cache dele: a resposta vale por 10 min ou até uma limpeza.
+const windowsSizes = new Map();
+export const forgetWindowsSizes = () => windowsSizes.clear();
+async function windowsSize(task, exec) {
+  const had = windowsSizes.get(task);
+  if (had && Date.now() - had.at < 10 * 60 * 1000) return had.size;
+  const size = await adminTaskSize(task, exec);
+  if (size !== null) windowsSizes.set(task, { at: Date.now(), size });
+  return size;
+}
+
+async function staticItem(def, L, exec, keep) {
   if (def.adminTask && def.method === 'admin-task') {
     // sem pasta lida pelo app: o tamanho vem do próprio Windows (sem exec, como nos testes, não há medição)
-    const size = exec ? await adminTaskSize(def.adminTask, exec) : null;
+    const size = exec ? await (keep ? windowsSize : adminTaskSize)(def.adminTask, exec) : null;
     return size ? [makeItem({ ...def, paths: [], roots: [], size })] : [];
   }
   const paths = (await resolve(def.paths, L)) || [];
@@ -59,7 +70,7 @@ async function measureCatalog(opts) {
   // Em máquina real o Windows informa o cache da Otimização de Entrega; com ambiente injetado só se `exec` vier junto.
   const exec = opts.exec || (opts.env ? null : run);
   const detectors = []; // { category, groups[], run }
-  for (const def of STATIC_DEFS) detectors.push({ category: def.category, groups: [def.group], run: () => staticItem(def, L, exec) });
+  for (const def of STATIC_DEFS) detectors.push({ category: def.category, groups: [def.group], run: () => staticItem(def, L, exec, !!opts.index) });
   detectors.push({ category: 'browsers', groups: BROWSER_GROUPS, run: () => browserItems(L) });
   detectors.push({
     category: 'apps', groups: [ELECTRON_GROUP],

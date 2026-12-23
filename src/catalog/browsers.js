@@ -132,29 +132,33 @@ export const ELECTRON_CACHE_DIRS = [...CHROMIUM_CACHE_DIRS, 'GrShaderCache', 'Sh
  * `known` = pastas (por `pathKey`) que itens fixos do catálogo já listam: não se repetem.
  */
 export async function electronAppItems(L, known = new Set()) {
-  const items = [];
   const seen = new Set();
+  const found = [];
   for (const root of [L.appData, L.localAppData]) {
-    for (const dir of await listDirs(root)) {
+    const dirs = await listDirs(root);
+    const embeds = await Promise.all(dirs.map(async (d) => await isDir(j(d, 'Code Cache')) && isDir(j(d, 'GPUCache'))));
+    for (const [i, dir] of dirs.entries()) {
       const app = path.basename(dir);
-      if (seen.has(app.toLowerCase())) continue;
+      if (!embeds[i] || seen.has(app.toLowerCase())) continue;
       // um item fixo já cuida desta pasta (Discord, VS Code…): não vira um segundo item
       const key = pathKey(dir);
       if ([...known].some((k) => k.startsWith(key + path.sep) || k.startsWith(key + '/'))) continue;
-      if (!(await isDir(j(dir, 'Code Cache'))) || !(await isDir(j(dir, 'GPUCache')))) continue;
       seen.add(app.toLowerCase());
-      const paths = (await existing(ELECTRON_CACHE_DIRS.map((d) => j(dir, d)))).filter((p) => !known.has(pathKey(p)));
-      if (!paths.length) continue;
-      const m = await measure(paths);
-      if (!m.size) continue;
-      items.push(makeItem({
-        id: dynId('apps.electron', dir), category: 'apps', group: ELECTRON_GROUP, name: `Cache de ${app}`,
-        whatItIs: `Arquivos temporários do ${app} (imagens, código e gráficos já preparados) para abrir mais rápido.`,
-        afterCleaning: 'O programa recria o cache sozinho. Na primeira vez pode abrir um pouco mais devagar. Seus dados e sua conta não são tocados.',
-        risk: 'low', action: 'clean', method: 'trash-contents', regenerable: true, preselect: true,
-        paths, roots: paths, size: m.size, unreadable: m.unreadable > 0,
-      }));
+      found.push([app, dir]);
     }
   }
-  return items;
+  const items = await Promise.all(found.map(async ([app, dir]) => {
+    const paths = (await existing(ELECTRON_CACHE_DIRS.map((d) => j(dir, d)))).filter((p) => !known.has(pathKey(p)));
+    if (!paths.length) return null;
+    const m = await measure(paths);
+    if (!m.size) return null;
+    return makeItem({
+      id: dynId('apps.electron', dir), category: 'apps', group: ELECTRON_GROUP, name: `Cache de ${app}`,
+      whatItIs: `Arquivos temporários do ${app} (imagens, código e gráficos já preparados) para abrir mais rápido.`,
+      afterCleaning: 'O programa recria o cache sozinho. Na primeira vez pode abrir um pouco mais devagar. Seus dados e sua conta não são tocados.',
+      risk: 'low', action: 'clean', method: 'trash-contents', regenerable: true, preselect: true,
+      paths, roots: paths, size: m.size, unreadable: m.unreadable > 0,
+    });
+  }));
+  return items.filter(Boolean);
 }
