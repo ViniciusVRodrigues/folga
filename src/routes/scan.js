@@ -19,6 +19,8 @@ export function register(router, ctx) {
     const t0 = performance.now();
     try {
       const r = await ix.refresh(drive, { signal, onProgress });
+      // cancelou: fica a leitura anterior, se havia uma
+      if (r.state === 'cancelled' && ix.has(root)) return { ...(await indexed(root)), partial: true };
       if (r.state !== 'ready') return null;
       return await indexed(root, performance.now() - t0);
     } catch { return null; }
