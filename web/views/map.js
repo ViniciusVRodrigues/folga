@@ -145,7 +145,7 @@ function done(ctx, root) {
         h('span', { class: 'bar', 'aria-hidden': 'true', vars: { '--pct': Math.max(1, (c.size / total) * 100) + '%' } }, h('span', { class: 'bar-fill' })));
       rowEls.push(row); list.append(row);
     });
-    if (d.more) list.append(h('li', { class: 'row-more muted' }, t('map.more', { n: d.more.count, size: formatBytes(d.more.size) })));
+    if (d.more?.count) list.append(h('li', { class: 'row-more muted' }, t('map.more', { n: d.more.count, size: formatBytes(d.more.size) })));
     if (!entries.length) list.append(h('li', { class: 'row-more muted' }, t('map.empty')));
     const listPane = h('div', { class: 'list-pane' }, list);
     const svgHost = h('div', { class: 'map-pane' });
@@ -186,7 +186,7 @@ function done(ctx, root) {
       lastW = W;
       const H = Math.max(240, Math.round(W * (W < 500 ? 0.9 : 0.66)));
       const items = entries.map((c) => ({ value: c.size, c }));
-      if (d.more) items.push({ value: d.more.size, more: d.more });
+      if (d.more?.size) items.push({ value: d.more.size, more: d.more });
       const grouped = groupSmall(items, 0.004);
       const tiles = squarify(grouped.items, { x: 0, y: 0, w: W, h: H });
       const rest = grouped.rest;
