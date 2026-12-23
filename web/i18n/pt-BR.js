@@ -194,7 +194,7 @@ export const messages = {
   'startup.intro': 'O que abre com o Windows ou fica rodando em segundo plano.',
   'startup.loading': 'Lendo a inicialização…',
   'startup.refreshError': 'Não consegui atualizar. Esta é a lista anterior.',
-  'startup.memory': '{size} em uso',
+  'startup.memory': '{size} de memória',
   'startup.open': 'Aberto agora',
   'startup.yoursHint': 'Na dúvida, deixe ligado.',
   'startup.allUsers': 'Vale para todos os usuários deste PC.',
