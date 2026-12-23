@@ -14,8 +14,8 @@
 - [x] 3.1 Lista igual à página de inicialização do Windows neste PC (mesma do Gerenciador de Tarefas)
 - [x] 3.2 Gravação vista pelo Windows fora do processo, com chave de teste
 - [x] 3.3 qa-senior: aprovado, sugestões aplicadas e teste da área verde
-- [ ] 3.4 Suíte completa (verificador, pela fila) e ux-ui em validação: interrompidas, refazer
-- [ ] 3.5 PR, merge e arquivar a change
+- [x] 3.4 Suíte completa (verificador, pela fila) e ux-ui em validação: bloqueio da seta nos grupos corrigido
+- [x] 3.5 Change arquivada e PR
 
 ## 4. Retomada depois do lote das telas e do FOLGA-4
 - [x] 4.1 Rebase, tela como item do menu lateral, sem layout de celular
