@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createRouter, sendError } from './router.js';
 import { createEvents } from './events.js';
+import { createPicks } from './clean/picks.js';
 import { registrars } from './routes/index.js';
 
 const DEFAULT_WEB_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -59,6 +60,7 @@ export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFA
   const state = { scan: null, seq: 0 };
   const router = createRouter();
   const ctx = { events, state, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf, windowsSize };
+  ctx.picks = createPicks({ env: catalog?.env || process.env });
   ctx.warm = []; // o que a primeira tela mostra
   ctx.warmNext = []; // o resto, para não disputar o disco com ela
   for (const register of registrars) register(router, ctx);

@@ -15,19 +15,21 @@ export function renderCategory(ctx, id) {
   }
   root.append(h('h1', { id: 'view-title', tabindex: '-1' }, cat.name), h('p', { class: 'muted' }, t('category.total', { size: formatBytes(cat.size), n: cat.items.length })));
   const safe = cat.items.filter((i) => i.risk === 'low' && i.action === 'clean' && !i.needsAdmin);
-  if (safe.length && cat.id !== 'downloads') {
-    root.append(h('p', null, h('button', {
-      class: 'btn', type: 'button',
-      onclick: () => {
-        safe.forEach((i) => ctx.selection.add(i.id));
-        ctx.updateSelBar();
-        root.querySelectorAll('input.chk').forEach((c) => { c.checked = ctx.selection.has(c.dataset.item); });
-      },
-    }, icon('check-circle'), t('category.selectSafe', { n: safe.length }))));
-  }
+  const all = cat.items.filter(isSelectable);
+  const mark = (list, label) => h('button', { class: 'btn', type: 'button', onclick: () => { list.forEach((i) => ctx.selection.add(i.id)); ctx.syncChecks(); } }, icon('check-circle'), label);
+  const buttons = [
+    safe.length && safe.length < all.length && cat.id !== 'downloads' ? mark(safe, t('category.selectSafe', { n: safe.length })) : null,
+    all.length > 1 ? mark(all, t('category.selectAll', { n: all.length })) : null,
+  ].filter(Boolean);
+  if (buttons.length) root.append(h('div', { class: 'item-actions' }, buttons));
   if (cat.id === 'games') root.append(gamesTable(ctx, cat));
   else if (cat.id === 'dev') root.append(devGroups(ctx, cat));
-  else root.append(h('ul', { class: 'cards' }, cat.items.map((i) => itemCard(ctx, i))));
+  else {
+    // o mesmo aviso em todos os itens aparece uma vez só
+    const same = cat.items.length > 1 && cat.items.every((i) => i.afterCleaning === cat.items[0].afterCleaning);
+    if (same) root.append(h('p', { class: 'item-text' }, h('strong', null, t('item.afterLabel') + ' '), cat.items[0].afterCleaning));
+    root.append(h('ul', { class: 'cards' }, cat.items.map((i) => itemCard(ctx, i, { after: !same }))));
+  }
   return root;
 }
 

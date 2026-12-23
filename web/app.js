@@ -5,13 +5,13 @@ import { t } from './i18n/index.js';
 import { formatBytes } from './lib/format.js';
 import { measureFraction } from './lib/measure.js';
 import { measureText } from './views/parts.js';
-import { createSelection, indexItems, selectionTotals } from './lib/selection.js';
+import { createSelection, indexItems, selectionTotals, PICKS } from './lib/selection.js';
 import { createAnnouncer } from './lib/live.js';
 import { renderSummary } from './views/summary.js';
 import { renderMap } from './views/map.js';
 import { renderCategory } from './views/category.js';
 import { renderScan, renderLarge } from './views/scan.js';
-import { renderClean } from './views/clean.js';
+import { renderClean, finish } from './views/clean.js';
 import { renderMemory } from './views/memory.js';
 import { renderStartup } from './views/startup.js';
 import { renderHealth } from './views/health.js';
@@ -73,11 +73,50 @@ const ctx = {
   announce: (m) => announcer.announce(m),
 };
 
+// ---------- destino e seleção ----------
+/** Arquivo ou pasta do mapa, no formato dos itens de limpeza. */
+const picks = new Map();
+ctx.pick = (x) => {
+  const item = { id: x.id, name: x.name, size: x.size, paths: [x.path], risk: 'medium', action: x.locked ? 'locked' : 'clean', regenerable: false, needsAdmin: false, pick: true };
+  picks.set(x.id, item);
+  ctx.index.set(x.id, { item, category: { id: PICKS } });
+  return item;
+};
+ctx.syncChecks = () => {
+  mainEl.querySelectorAll('input.chk[data-item]').forEach((c) => { c.checked = selection.has(c.dataset.item); });
+  ctx.updateSelBar();
+};
+
+// Shift+clique marca o intervalo; Ctrl+A, tudo o que está na tela; Delete abre a confirmação.
+let lastCheck = null;
+mainEl.addEventListener('click', (e) => {
+  const c = e.target.closest?.('input.chk[data-item]');
+  if (!c) return;
+  if (e.shiftKey && lastCheck?.isConnected) {
+    const all = [...mainEl.querySelectorAll('input.chk[data-item]')];
+    const [from, to] = [all.indexOf(lastCheck), all.indexOf(c)].sort((x, y) => x - y);
+    for (const x of all.slice(from, to + 1)) { if (c.checked) selection.add(x.dataset.item); else selection.remove(x.dataset.item); }
+    ctx.syncChecks();
+  }
+  lastCheck = c;
+});
+ctx.lockedToast = () => toast(t('pick.locked'));
+document.addEventListener('keydown', (e) => {
+  if (app.inert || e.defaultPrevented && e.key !== 'Delete' || e.target.closest?.('input:not(.chk), select, textarea, pre')) return;
+  if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
+    const all = [...mainEl.querySelectorAll('input.chk[data-item]')];
+    if (!all.length && ctx.state.route !== 'map') return;
+    e.preventDefault();
+    all.forEach((c) => selection.add(c.dataset.item));
+    ctx.syncChecks();
+  } else if (e.key === 'Delete' && selection.size) { e.preventDefault(); ctx.openModal(document.activeElement); }
+});
+
 let toastTimer = null;
-function toast(msg) {
-  toastEl.textContent = msg;
+function toast(msg, stay = false, action = null) {
+  clear(toastEl).append(h('span', null, msg), ...(action ? [action] : []));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toastEl.textContent = ''; }, 6000);
+  if (!stay) toastTimer = setTimeout(() => { clear(toastEl); }, action ? 12000 : 6000);
 }
 ctx.toast = toast;
 
@@ -155,7 +194,7 @@ ctx.updateSelBar = () => {
   if (!count) return;
   selbarEl.append(h('div', { class: 'selbar-in', role: 'region', 'aria-label': t('selbar.label') },
     h('span', { class: 'selbar-text num' }, t('selbar.summary', { n: count, size: formatBytes(size) })),
-    h('button', { class: 'btn', type: 'button', onclick: () => { selection.clear(); ctx.updateSelBar(); mainEl.querySelectorAll('input.chk').forEach((c) => { c.checked = false; }); } }, t('selbar.clear')),
+    h('button', { class: 'btn', type: 'button', onclick: () => { selection.clear(); ctx.syncChecks(); } }, t('selbar.clear')),
     h('button', { class: 'btn btn-danger', type: 'button', onclick: (e) => ctx.openModal(e.currentTarget) }, icon('trash'), t('selbar.go'))));
 };
 
@@ -183,6 +222,7 @@ async function loadCleanup(silent) {
     ctx.state.cleanup = d;
     ctx.state.cleanupError = false;
     ctx.index = indexItems(d.categories);
+    for (const [id, item] of picks) ctx.index.set(id, { item, category: { id: PICKS } });
     selection.reconcile(ctx.index);
     return d;
   } catch (e) {
@@ -267,14 +307,18 @@ ctx.syncScan = async () => {
 // ---------- varredura ----------
 ctx.startScan = async (path, { admin = false } = {}) => {
   const prev = { scan: ctx.state.scan, mapPath: ctx.state.mapPath };
+  let root = path;
   try {
-    await api.scan(path, { admin });
+    const r = await api.scan(path, { admin });
+    root = r.root || path; // o nome de verdade da pasta
+    // a leitura que já andava continua a mesma, só mais rápida
+    if (r.boost) { ctx.state.scan.admin = true; ctx.render(); return null; }
   } catch (e) {
     const msg = e.code === 'SCAN_RUNNING' ? t('error.scanRunning') : e.code === 'BAD_REQUEST' ? t('error.badPath') : e.message;
     toast(msg);
     return msg;
   }
-  ctx.state.scan = { status: 'running', path, rootPath: path, progress: null, partial: false, unreadable: 0, error: null, admin, prev: admin ? prev : null };
+  ctx.state.scan = { status: 'running', path: root, rootPath: root, progress: null, partial: false, unreadable: 0, error: null, admin, prev: admin ? prev : null };
   if (!admin) ctx.state.mapPath = null;
   ctx.navigate('#/map');
   return null;
@@ -300,6 +344,8 @@ ctx.openItem = async (item, kind) => {
 ctx.emptyBin = async (btn, job) => {
   const ok = await confirmDialog({ title: t('bin.title'), text: t('bin.text'), confirmLabel: t('bin.confirm'), origin: btn });
   if (!ok) return;
+  toast(t('bin.running'), true);
+  if (btn) btn.disabled = true;
   try {
     const { freed } = await api.emptyBin();
     toast(t('clean.binEmptied', { size: formatBytes(freed) }));
@@ -310,7 +356,7 @@ ctx.emptyBin = async (btn, job) => {
     }
     ctx.refreshCleanup(false, true);
     ctx.state.drives = await api.drives().catch(() => ctx.state.drives);
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message); } finally { if (btn) btn.disabled = false; }
 };
 
 // ---------- limpeza ----------
@@ -318,33 +364,57 @@ ctx.startClean = async (items) => {
   const meta = new Map();
   for (const x of items) {
     const e = ctx.index.get(x.id);
-    if (e) meta.set(x.id, { name: e.item.name, project: e.item.project && !e.item.name.includes(e.item.project.name) ? e.item.project.name : null, size: e.item.size, mode: x.mode, needsAdmin: e.item.needsAdmin });
+    if (e) meta.set(x.id, { name: e.item.name, project: e.item.project && !e.item.name.includes(e.item.project.name) ? e.item.project.name : null, size: e.item.size, mode: x.mode, confirmPermanent: x.confirmPermanent, needsAdmin: e.item.needsAdmin });
   }
   try {
     const r = await api.clean(items);
-    ctx.state.job = { jobId: r.jobId, plan: r.plan, meta, status: new Map(), result: null, binEmptied: 0 };
-    ctx.navigate('#/clean');
+    const inPlace = ['map', 'large'].includes(ctx.state.route);
+    const job = { jobId: r.jobId, plan: r.plan, meta, status: new Map(), result: null, binEmptied: 0, inPlace, from: inPlace ? '#/' + ctx.state.route : null };
+    ctx.state.job = job;
+    selection.clear(); // já está sendo limpo: não sobra nada marcado
+    ctx.syncChecks();
+    if (!inPlace) { ctx.navigate('#/clean'); return; }
+    // no mapa a pessoa continua onde está; a tela de resultado só abre se algo falhar
+    toast(t('clean.running'), true);
+    const poll = setInterval(async () => {
+      if (job.result) { clearInterval(poll); return; }
+      const st = await api.job(job.jobId).catch(() => null);
+      if (st?.status === 'done') { clearInterval(poll); finish(ctx, job); }
+    }, 1500);
   } catch (e) {
     toast(e.code === 'STALE_ITEM' ? t('error.stale') : e.message);
     if (e.code === 'STALE_ITEM') ctx.refreshCleanup(true);
   }
 };
 
-ctx.retry = (ids, job) => ctx.startClean(ids.map((id) => ({ id, mode: job.meta.get(id)?.mode || 'trash' })));
+/** Fim de uma limpeza: no mapa, troca os números ali mesmo; nas outras telas, mostra o resultado. */
+ctx.cleaned = async (job) => {
+  ctx.refreshDrives();
+  if (!job.inPlace) { if (ctx.state.route === 'clean') ctx.render({ focus: true }); return; }
+  const r = job.result;
+  for (const i of r.items) if (i.status === 'done' && !i.reason) { picks.delete(i.itemId); ctx.index.delete(i.itemId); }
+  if (r.items.some((i) => i.status === 'failed' || i.reason)) { ctx.navigate('#/clean'); return; }
+  toast(t(r.movedToBin ? 'clean.inBin' : 'clean.gone', { size: formatBytes(r.freed) }), false, r.movedToBin ? h('button', { class: 'btn', type: 'button', onclick: (e) => ctx.emptyBin(e.currentTarget) }, t('item.emptyBin')) : null);
+  ctx.view.reload?.();
+};
+
+ctx.retry = (ids, job) => ctx.startClean(ids.map((id) => ({ id, mode: job.meta.get(id)?.mode || 'trash', confirmPermanent: job.meta.get(id)?.confirmPermanent })));
 ctx.drop = (meta) => { for (const id of meta.keys()) selection.remove(id); ctx.updateSelBar(); };
 
 // ---------- eventos do servidor ----------
 function onEvent(name, d) {
   const s = ctx.state.scan;
   // o servidor leu o disco sozinho ao abrir: pega o estado inteiro de lá
-  if (name === 'scan-done' && s.status === 'idle') { ctx.syncScan(); return; }
+  if ((name === 'scan-done' || name === 'scan-progress') && s.status === 'idle') { ctx.syncScan(); return; }
+  if (name === 'scan-boost') { s.admin = false; toast(t(d.declined ? 'scan.boostDeclined' : 'scan.boostFailed')); if (ctx.state.route === 'map') ctx.render(); return; }
+  if (name === 'clean-done' && ctx.state.job?.inPlace && ctx.state.job.jobId === d.jobId) { finish(ctx, ctx.state.job); return; }
   if (name === 'scan-progress') s.progress = d;
-  if (name === 'scan-done' && (d.declined || (d.failed && s.admin))) {
+  if (name === 'scan-done' && (d.declined || d.cancelled || (d.failed && s.admin))) {
     // UAC recusado ou leitura elevada que falhou: volta ao que havia antes
     const prev = s.prev;
     ctx.state.scan = prev?.scan || { status: 'idle', path: null, rootPath: null, progress: null, partial: false, unreadable: 0, error: null, admin: false };
     ctx.state.mapPath = prev?.mapPath || null;
-    toast(t(d.declined ? 'scan.adminDeclined' : 'scan.adminFailed')); // o toast já é role=status
+    toast(t(d.declined ? 'scan.adminDeclined' : d.cancelled ? 'scan.cancelled' : 'scan.adminFailed')); // o toast já é role=status
     if (ctx.state.route === 'map') ctx.render();
   } else if (name === 'scan-done') {
     s.admin = !!d.admin; s.prev = null; s.status = 'done'; s.partial = !!d.partial; s.unreadable = d.unreadable || 0; s.progress = d; s.stale = d.stale || null;

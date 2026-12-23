@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError, reply } from '../router.js';
+import { realNative } from '../clean/guard.js';
 import { scanTree, pathKey } from '../scan/walk.js';
 import * as platform from '../platform/index.js';
 
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 
 const DRIVE = /^[a-z]:\\$/i;
+/** Menor arquivo que entra em "Arquivos grandes". */
+const LARGE = 100 * 1024 ** 2;
 
 export function register(router, ctx) {
   const { events, state } = ctx;
@@ -41,7 +44,18 @@ export function register(router, ctx) {
     ctx.warm.push(async () => {
       const root = ctx.index.system;
       const r = await ctx.index.refresh(root, { wait: false });
-      if (!ctx.index.has(root) && r.state === 'building') await ctx.index.refresh(root);
+      if (!ctx.index.has(root) && r.state === 'building') {
+        // primeira leitura: a tela mostra o andamento e oferece a leitura rápida
+        const scan = { id: 's' + (++state.seq), root, running: true, auto: true, controller: new AbortController(), result: null, admin: false };
+        if (state.scan) return;
+        state.scan = scan;
+        const end = await ctx.index.refresh(root, {
+          signal: scan.controller.signal,
+          onProgress: (pr) => { scan.progress = pr; events.broadcast('scan-progress', { scanId: scan.id, ...pr }); },
+        }).catch(() => null);
+        scan.running = false;
+        if (end?.state !== 'ready') { if (state.scan === scan) state.scan = null; events.broadcast('scan-done', { scanId: scan.id, partial: true, failed: true }); return; }
+      }
       const show = async (stale = null) => {
         const result = await indexed(root);
         if (!result || (state.scan && !state.scan.auto)) return;
@@ -80,12 +94,25 @@ export function register(router, ctx) {
     let st;
     try { st = await fs.promises.stat(p); } catch { throw new HttpError(400, 'BAD_REQUEST', 'Caminho não existe'); }
     if (!st.isDirectory()) throw new HttpError(400, 'BAD_REQUEST', 'Caminho não é uma pasta');
+    // o nome de verdade: um nome curto (PROGRA~1) ou um link esconderia que o lugar é protegido
+    const root = await realNative(path.resolve(p)).catch(() => path.resolve(p));
+    const table = admin && DRIVE.test(root) && ctx.index?.refreshElevated; // unidade inteira: pela tabela do NTFS
+    if (table && state.scan?.running && !state.scan.admin && !state.scan.boost && pathKey(state.scan.root) === pathKey(root)) {
+      // a leitura comum já anda: a rápida termina por ela; recusada a permissão, a comum segue
+      const scan = state.scan;
+      scan.boost = true;
+      ctx.index.refreshElevated(root, { signal: scan.controller.signal }).catch(() => ({ state: 'failed' })).then((r) => {
+        scan.boost = false;
+        if (r.state !== 'ready' && scan.running) events.broadcast('scan-boost', { scanId: scan.id, declined: r.state === 'declined' });
+      });
+      return reply(202, { scanId: scan.id, boost: true });
+    }
     if (state.scan?.running) throw new HttpError(409, 'SCAN_RUNNING', 'Já existe uma varredura em andamento');
 
     const scanId = 's' + (++state.seq);
     const controller = new AbortController();
     const prev = state.scan;
-    const scan = { id: scanId, root: path.resolve(p), running: true, controller, result: null, admin: !!admin };
+    const scan = { id: scanId, root, running: true, controller, result: null, admin: !!admin };
     state.scan = scan;
     // UAC recusado ou leitor elevado que falhou: a varredura anterior continua valendo
     const restore = (extra) => {
@@ -93,10 +120,17 @@ export function register(router, ctx) {
       events.broadcast('scan-done', summary(scanId, prev?.result, { root: prev?.root || null, ...extra }));
     };
     const direct = ctx.scanTree || scanTree;
-    const read = async (root, opts) => (!admin && await scanIndexed(root, opts)) || direct(root, opts);
+    const fast = async (root, { onProgress, signal }) => {
+      const t0 = performance.now();
+      const r = await ctx.index.refreshElevated(root, { onProgress, signal });
+      if (r.state === 'declined') return { declined: true };
+      if (r.state !== 'ready') throw new Error('a leitura rápida falhou');
+      return { ...await indexed(root, performance.now() - t0), admin: true };
+    };
+    const read = async (root, opts) => (table ? fast(root, opts) : (!admin && await scanIndexed(root, opts)) || direct(root, opts));
     read(scan.root, {
       signal: controller.signal,
-      largeFileMin: ctx.largeFileMin,
+      largeFileMin: ctx.largeFileMin ?? LARGE,
       admin: !!admin,
       onProgress: (pr) => { scan.progress = pr; events.broadcast('scan-progress', { scanId, ...pr }); },
     }).then((result) => {
@@ -108,10 +142,10 @@ export function register(router, ctx) {
     }).catch(() => {
       scan.running = false;
       scan.failed = true;
-      if (admin) { restore({ failed: true }); return; }
+      if (admin) { restore(controller.signal.aborted ? { cancelled: true } : { failed: true }); return; }
       events.broadcast('scan-done', summary(scanId, null, { partial: true, failed: true }));
     });
-    return reply(202, { scanId });
+    return reply(202, { scanId, root });
   });
 
   router.get('/api/scan/status', async () => {
@@ -146,7 +180,7 @@ export function register(router, ctx) {
         name: f.name, path: path.join(node.path, f.name), type: 'file', size: f.size, alloc: f.alloc, mtime: iso(f.mtime),
       })),
     ].sort((a, b) => b.size - a.size);
-    const shown = items.slice(0, limit);
+    const shown = items.slice(0, limit).map((x) => ({ ...x, ...ctx.picks.offer(x.path, x.alloc || x.size, result.root.path) }));
     const cut = items.slice(limit);
     const more = {
       count: cut.length + node.otherFiles.count,
@@ -165,10 +199,10 @@ export function register(router, ctx) {
     const result = state.scan?.result;
     if (!result) throw new HttpError(409, 'NO_SCAN', 'Nenhuma varredura concluída');
     const min = Number(query.min);
-    const floor = Number.isFinite(min) && query.min !== undefined ? min : 500 * 1024 ** 2;
+    const floor = Number.isFinite(min) && query.min !== undefined ? min : LARGE;
     const files = result.live ? await result.live.large(result.root.path, floor) : result.largeFiles;
     return {
-      files: files.filter((f) => f.size >= floor).map((f) => ({ path: f.path, size: f.size, mtime: iso(f.mtime), ext: f.ext })),
+      files: files.filter((f) => f.size >= floor).map((f) => ({ path: f.path, size: f.size, mtime: iso(f.mtime), ext: f.ext, ...ctx.picks.offer(f.path, f.size, result.root.path) })),
     };
   });
 }

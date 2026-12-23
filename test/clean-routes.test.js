@@ -238,6 +238,14 @@ test('recycle-bin/empty exige confirm e usa PowerShell injetado', async () => {
   assert.match(calls[0][1].join(' '), /Clear-RecycleBin -Force -DriveLetter C/);
 });
 
+test('esvaziar a Lixeira tira o tamanho velho dela da tela', async () => {
+  srv.state.cleanup.result = { generatedAt: new Date().toISOString(), items: [{ id: 'system.recycle-bin' }, { id: 'outro' }], checked: [], byCategory: {} };
+  await post('/api/recycle-bin/empty', { confirm: true });
+  assert.deepEqual(srv.state.cleanup.result.items.map((i) => i.id), ['outro']);
+  await srv.state.cleanup.running;
+  fillFixture();
+});
+
 test('GET /api/clean/:id inexistente: 404; sem token: 403', async () => {
   assert.equal((await api('/api/clean/j999')).status, 404);
   assert.equal((await request(srv.port, { method: 'POST', path: '/api/clean', body: {} })).status, 403);
@@ -256,4 +264,21 @@ test('caminho fora de todas as raízes do item falha com outside-root e nada é 
   assert.equal(j.items[0].status, 'failed');
   assert.equal(j.items[0].reason, 'outside-root');
   assert.ok(fs.existsSync(path.join(victim, 'keep.txt')));
+});
+
+test('comando que diz ter limpado mas não tirou nada é falha, não "Pronto"', async () => {
+  fillFixture();
+  srv.state.cleanup.items.set('t.cmd', entry({ paths: [env.TEMP], method: 'command', command: 'npm-cache' }));
+  const r = await post('/api/clean', { items: [{ id: 't.cmd' }] });
+  const j = await job(r.json.jobId);
+  assert.deepEqual([j.items[0].status, j.freed], ['failed', 0]);
+});
+
+test('vários itens de uma vez: cada um com o seu destino, e nada além deles', async () => {
+  fillFixture();
+  const r = await post('/api/clean', { items: [{ id: 't.crash' }, { id: 't.temp', mode: 'delete' }] });
+  const j = await job(r.json.jobId);
+  assert.ok(j.items.every((i) => i.status === 'done'));
+  assert.equal(fs.existsSync(path.join(env.TEMP, 'a.tmp')), false);
+  assert.ok(fs.existsSync(path.join(downloads, 'doc.pdf')));
 });

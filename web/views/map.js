@@ -3,6 +3,7 @@ import { h, icon, clear } from '../lib/dom.js';
 import { t } from '../i18n/index.js';
 import { formatBytes, formatInt, formatPercent, middleEllipsis } from '../lib/format.js';
 import { squarify, groupSmall } from '../lib/treemap.js';
+import { checkbox, fileMenu } from './parts.js';
 
 const LIMIT = 200;
 const whenFmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -32,6 +33,7 @@ function idle(ctx, root) {
     h('p', null, t('map.idle')),
     h('div', { class: 'item-actions' },
       sys ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.startScan(sys.root) }, icon('search'), t('map.scanDrive', { drive: sys.root.slice(0, 2) })) : null,
+      sys && ctx.state.canElevate ? h('button', { class: 'btn', type: 'button', title: t('map.readAsAdminHelp'), onclick: () => ctx.startScan(sys.root, { admin: true }) }, icon('shield'), t('map.readFast')) : null,
       h('a', { class: 'btn', href: '#/scan' }, icon('folder'), t('nav.scan')))));
   if (scan.error) root.append(h('p', { class: 'error', role: 'alert' }, scan.error));
   return root;
@@ -53,6 +55,10 @@ function running(ctx, root) {
   };
   update(p);
   ctx.view.onEvent = (name, d) => { if (name === 'scan-progress') { update(d); ctx.announce(t('scan.live', { files: formatInt(d.files), bytes: formatBytes(d.bytes) })); } };
+  const s = ctx.state.scan;
+  // unidade inteira: dá para trocar a leitura que está andando pela rápida
+  const boost = ctx.state.canElevate && !s.admin && /^[a-z]:\\$/i.test(s.path || '')
+    ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.startScan(s.path, { admin: true }) }, icon('shield'), t('map.readFast')) : null;
   root.append(h('div', { class: 'card scanning' },
     h('p', { class: 'scan-title', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), t(ctx.state.scan.admin ? 'scan.runningAdmin' : 'scan.running', { path: ctx.state.scan.path || '' })),
     ctx.state.scan.admin ? h('p', { class: 'muted small' }, t('scan.adminWait')) : null,
@@ -60,8 +66,16 @@ function running(ctx, root) {
       h('div', null, h('dt', null, t('scan.files')), els.files), h('div', null, h('dt', null, t('scan.dirs')), els.dirs),
       h('div', null, h('dt', null, t('scan.bytes')), els.bytes), h('div', null, h('dt', null, t('scan.unreadable')), els.unread)),
     els.current,
-    h('button', { class: 'btn', type: 'button', onclick: () => ctx.cancelScan() }, icon('x'), t('action.cancel'))));
+    boost ? h('p', { class: 'muted small' }, t('map.readAsAdminHelp')) : null,
+    h('div', { class: 'item-actions' }, boost,
+      h('button', { class: 'btn', type: 'button', onclick: () => ctx.cancelScan() }, icon('x'), t('action.cancel')))));
   return root;
+}
+
+/** Pasta de cima, ou null na raiz da unidade. */
+function parentOf(p) {
+  const up = p.replace(/\\[^\\]+\\?$/, '');
+  return up === p || !up ? null : /^[a-z]:$/i.test(up) ? up + '\\' : up;
 }
 
 function done(ctx, root) {
@@ -73,7 +87,13 @@ function done(ctx, root) {
   let mounted = true;
   ctx.cleanups.push(() => { mounted = false; });
 
-  let firstLoad = true;
+  // sem foco em lugar nenhum: seta entra na lista, Backspace sobe
+  let keys = null;
+  const loose = (e) => { if (document.activeElement === document.body || document.activeElement?.id === 'view-title') keys?.(e); };
+  document.addEventListener('keydown', loose);
+  ctx.cleanups.push(() => document.removeEventListener('keydown', loose));
+
+  let firstLoad = true; // também ao recarregar a mesma pasta: não rouba o foco nem cria histórico
   async function load(path, fromHistory = false) {
     try {
       const data = await ctx.api.tree(path, LIMIT);
@@ -89,7 +109,7 @@ function done(ctx, root) {
       if (!mounted) return;
       if (e.code === 'NO_SCAN') { scan.status = 'idle'; ctx.render(); return; }
       // pasta de uma varredura anterior, vinda do histórico
-      if (e.code === 'NOT_FOUND' && path !== scan.rootPath) { load(scan.rootPath, true); return; }
+      if (e.code === 'NOT_FOUND' && path !== scan.rootPath) { load(parentOf(path) || scan.rootPath, true); return; }
       clear(body).append(h('p', { class: 'error', role: 'alert' }, e.message));
     }
   }
@@ -131,13 +151,21 @@ function done(ctx, root) {
     const list = h('ul', { class: 'tree-list', 'aria-label': t('map.listLabel') });
     entries.forEach((c, i) => {
       const isDir = c.type === 'dir';
+      const item = ctx.pick(c);
+      const lock = item.action === 'locked';
       const row = h('li', {
         class: 'row' + (isDir ? ' row-dir' : ''), tabindex: i === 0 ? '0' : '-1', 'data-path': c.path,
-        onclick: () => { if (isDir && !c.noAccess) load(c.path); else setActive(c.path); },
+        onclick: (e) => {
+          if (e.target.closest('.chk-wrap')) { if (lock) ctx.lockedToast(); return; }
+          if (isDir && !c.noAccess && !e.shiftKey && !e.ctrlKey) load(c.path);
+          else if (lock) { setActive(c.path); ctx.lockedToast(); } else { setActive(c.path); row.querySelector('input.chk')?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: e.shiftKey })); }
+        },
+        oncontextmenu: (e) => { setActive(c.path); fileMenu(ctx, e, item, row); },
         onfocus: () => setActive(c.path, 'list'),
         onmouseenter: () => highlight(c.path),
         onmouseleave: () => highlight(null),
       },
+        item.action === 'locked' ? h('span', { class: 'chk-wrap chk-off', title: t('pick.locked') }, icon('lock'), h('span', { class: 'sr' }, t('pick.locked'))) : checkbox(ctx, item),
         h('span', { class: 'row-name' }, icon(isDir ? 'folder' : 'file'), h('span', { class: 'row-label', title: c.path }, c.name),
           c.noAccess ? h('span', { class: 'badge risk-high' }, icon('lock'), t('map.noAccessShort')) : null),
         h('span', { class: 'num' }, formatBytes(c.size)),
@@ -172,12 +200,17 @@ function done(ctx, root) {
       else if (e.key === 'Home') go(0);
       else if (e.key === 'End') go(els.length - 1);
       else if (e.key === 'Backspace') { e.preventDefault(); if (d.parent) load(d.parent); }
-      else if (e.key === 'Enter' || e.key === ' ') {
+      else if (e.target.matches('input')) return; // Espaço no próprio checkbox
+      else if (e.key === 'Enter') {
         const c = entryOf(cur.active);
         if (c && c.type === 'dir' && !c.noAccess) { e.preventDefault(); load(c.path); }
+      } else if ((e.key === ' ' || e.key === 'Delete' && !ctx.selection.size) && entryOf(cur.active)?.locked) { e.preventDefault(); ctx.lockedToast(); } else if (e.key === ' ') { e.preventDefault(); rowEls.find((r) => r.dataset.path === cur.active)?.querySelector('input.chk')?.click(); } else if (e.key === 'Delete' && !ctx.selection.size) {
+        const c = entryOf(cur.active);
+        if (c && !c.locked) { ctx.selection.add(c.id); ctx.syncChecks(); }
       }
     }
     list.addEventListener('keydown', (e) => onKeys(rowEls, e));
+    keys = (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); rowEls.find((r) => r.tabIndex === 0)?.focus(); } else if (e.key === 'Backspace' && d.parent) { e.preventDefault(); load(d.parent); } };
 
     let lastW = 0;
     function layout() {
@@ -199,7 +232,8 @@ function done(ctx, root) {
           class: 'tile ' + (c.type === 'dir' ? 'tile-dir' : 'tile-file') + (c.noAccess ? ' tile-noaccess' : ''), role: 'button',
           tabindex: (cur.active ? cur.active === c.path : tileEls.length === 0) ? '0' : '-1', 'data-path': c.path,
           'aria-label': t('map.tileLabel', { name: c.name, size: formatBytes(c.size), pct: formatPercent(c.size / total) }),
-          onclick: () => { if (c.type === 'dir' && !c.noAccess) load(c.path); else setActive(c.path, 'tile'); },
+          onclick: () => { if (c.type === 'dir' && !c.noAccess) load(c.path); else { setActive(c.path, 'tile'); rowEls.find((r) => r.dataset.path === c.path)?.querySelector('input.chk')?.click(); } },
+          oncontextmenu: (e) => { setActive(c.path, 'tile'); fileMenu(ctx, e, ctx.pick(c), g); },
           onfocus: () => setActive(c.path, 'tile'),
           onmouseenter: () => highlight(c.path), onmouseleave: () => highlight(null),
         }, h('svg:title', null, c.path),
@@ -234,6 +268,7 @@ function done(ctx, root) {
   window.addEventListener('popstate', onPop);
   ctx.cleanups.push(() => window.removeEventListener('popstate', onPop));
 
+  ctx.view.reload = () => { firstLoad = true; load(cur.path, true); };
   load(cur.path);
   return root;
 }

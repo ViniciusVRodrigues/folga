@@ -46,6 +46,8 @@ while ($null -ne ($line = $stdin.ReadLine())) {
       'load' { Import-Source $a[0] $a[1] $a[2] $a[3]; '' }
       'refresh' { [FolgaIndex]::Refresh($a[0], $a[1], [int]$a[2], $a[3]) }
       'status' { [FolgaIndex]::Status($a[0]) }
+      'elevated' { [FolgaIndex]::Elevated($a[0], $a[1], [int]$a[2]) }
+      'drop' { [FolgaIndex]::DropElevated($a[0]) }
       'cancel' { [FolgaIndex]::Cancel($a[0]) }
       'save' { [FolgaIndex]::SaveAll() }
       'query' { [FolgaIndex]::Query($a[0], [string[]]$a[1..($a.Length - 1)]) }

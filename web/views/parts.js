@@ -4,6 +4,7 @@ import { h, icon } from '../lib/dom.js';
 import { t, k } from '../i18n/index.js';
 import { formatBytes, formatRelative, middleEllipsis } from '../lib/format.js';
 import { isSelectable } from '../lib/selection.js';
+import { openMenu } from '../lib/menu.js';
 
 const RISK_KEY = { low: k('risk.low'), medium: k('risk.medium'), high: k('risk.high') };
 const RISK_ICON = { low: 'check-circle', medium: 'alert-triangle', high: 'octagon-x' };
@@ -66,7 +67,7 @@ export function detailsBlock(item) {
       item.unreadable ? h('p', { class: 'small' }, t('item.unreadable')) : null));
 }
 
-function checkbox(ctx, item) {
+export function checkbox(ctx, item) {
   const id = 'chk-' + item.id.replace(/[^\w-]/g, '_');
   const input = h('input', {
     type: 'checkbox', id, class: 'chk', checked: ctx.selection.has(item.id),
@@ -76,8 +77,22 @@ function checkbox(ctx, item) {
   return h('label', { class: 'chk-wrap', for: id }, input, h('span', { class: 'sr' }, t('item.select', { name: item.name })));
 }
 
+/** Botão direito num arquivo ou pasta. */
+export function fileMenu(ctx, e, item, origin) {
+  e.preventDefault();
+  const chosen = ctx.selection.has(item.id) && ctx.selection.size > 1;
+  openMenu(e.clientX, e.clientY, [
+    { label: t('item.openExplorer'), icon: 'folder', onclick: () => ctx.openItem(item, 'explorer') },
+    { label: t('item.copyPath'), icon: 'copy', onclick: () => ctx.copyText(item.paths[0]) },
+    { label: chosen ? t('pick.deleteMany', { n: ctx.selection.size }) : t('pick.delete'), icon: 'trash', danger: true, disabled: item.action === 'locked', why: item.action === 'locked' ? t('pick.locked') : null, onclick: () => {
+      if (!ctx.selection.has(item.id)) { ctx.selection.clear(); ctx.selection.add(item.id); ctx.syncChecks(); }
+      ctx.openModal(origin);
+    } },
+  ], origin);
+}
+
 /** Card de CleanupItem: tamanho, risco e o que se perde ao limpar; o que é e os caminhos ficam em Detalhes. */
-export function itemCard(ctx, item) {
+export function itemCard(ctx, item, { after = true } = {}) {
   const selectable = isSelectable(item);
   const last = lastUsedLine(item);
   const guided = item.action === 'guided';
@@ -86,9 +101,9 @@ export function itemCard(ctx, item) {
     h('div', { class: 'item-head' },
       selectable ? checkbox(ctx, item) : h('span', { class: 'chk-wrap chk-off', 'aria-disabled': 'true', title: t(guided ? 'item.guidedWhy' : 'item.protectedWhy') }, icon('lock'), h('span', { class: 'sr' }, t(guided ? 'item.guidedWhy' : 'item.protectedWhy'))),
       title,
-      h('span', { class: 'num' }, formatBytes(item.size))),
-    h('div', { class: 'item-badges' }, riskBadge(item.risk), item.needsAdmin ? adminChip() : null, last ? h('span', { class: 'muted small' }, last) : null),
-    h('p', { class: 'item-text' }, h('strong', null, t('item.afterLabel') + ' '), item.afterCleaning),
+      h('div', { class: 'item-badges' }, riskBadge(item.risk), item.needsAdmin ? adminChip() : null, last ? h('span', { class: 'muted small' }, last) : null),
+      h('span', { class: 'num item-size' }, formatBytes(item.size))),
+    after ? h('p', { class: 'item-text' }, h('strong', null, t('item.afterLabel') + ' '), item.afterCleaning) : null,
     guided ? h('div', { class: 'item-actions' }, guidedActions(ctx, item), stepsDetails(item)) : null,
     detailsBlock(item));
 }

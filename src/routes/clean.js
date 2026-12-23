@@ -5,6 +5,9 @@ import { knownLocations } from '../platform/index.js';
 import { makeDeps, runJob } from '../clean/job.js';
 import { buildAdminScript } from '../clean/admin.js';
 import { wouldBePermanent } from '../clean/bin.js';
+import { isInside } from '../clean/guard.js';
+import { pruneTree } from '../clean/picks.js';
+import { pathKey, toLongPath } from '../scan/walk.js';
 
 const STEAM_URL = /^steam:\/\/(uninstall|nav\/games\/details)\/\d+$/;
 
@@ -14,7 +17,25 @@ export function register(router, ctx) {
   state.clean = state.clean || { jobs: new Map(), seq: 0, queue: Promise.resolve() };
   const env = ctx.catalog?.env || process.env;
   const deps = makeDeps(ctx.clean);
-  const catalogMap = () => state.cleanup.items;
+  /** Itens do catálogo e o que a pessoa escolheu no mapa; os dois só por ID. */
+  const catalogMap = () => ({ get: (id) => state.cleanup.items.get(id) || ctx.picks.get(id), has: (id) => state.cleanup.items.has(id) || !!ctx.picks.get(id) });
+
+  /** Depois de limpar: os tamanhos guardados mudaram, e o que saiu some das telas na hora. */
+  function settle(job, plan) {
+    ctx.windowsSize?.forget();
+    const gone = new Set(job.items.filter((i) => (i.status === 'done' && !i.reason) || i.reason === 'not-found').map((i) => i.itemId));
+    const done = plan.filter((p) => gone.has(p.id));
+    const scan = state.scan?.result;
+    if (scan?.index) {
+      // o alvo ou, quando só o conteúdo sai, o que havia dentro dele
+      const near = done.flatMap((p) => p.entry.paths || []).flatMap((p) => {
+        const n = scan.index.get(pathKey(p));
+        return [p, ...(n ? [...n.children.map((c) => c.path), ...n.topFiles.map((f) => path.join(p, f.name))] : [])];
+      });
+      pruneTree(scan, near.filter((p) => !fs.existsSync(toLongPath(p))), pathKey);
+    }
+    ctx.afterClean?.(done.map((p) => p.id));
+  }
 
   router.post('/api/clean', async ({ body }) => {
     const list = body?.items;
@@ -36,12 +57,16 @@ export function register(router, ctx) {
     }
     for (const w of wanted) {
       const e = map.get(w.id);
+      if (e.action === 'locked') throw new HttpError(400, 'BAD_REQUEST', 'Local protegido: o Folga não mexe nele.');
       if (e.action === 'guided') throw new HttpError(400, 'BAD_REQUEST', `O item ${w.id} é guiado e não é limpo pelo app.`);
       if (!['trash', 'trash-contents', 'command', 'admin-contents', 'admin-task'].includes(e.method)) throw new HttpError(400, 'BAD_REQUEST', `O item ${w.id} não tem limpeza.`);
       if (w.mode === 'delete' && !e.regenerable) throw new HttpError(400, 'BAD_REQUEST', `O item ${w.id} não pode ser apagado de vez.`);
     }
+    // o que já está dentro de uma pasta também pedida sai junto com ela
+    const dirs = wanted.map((w) => map.get(w.id)).filter((e) => e.pick).map((e) => e.paths[0]);
     // normais primeiro, admin depois
-    const plan = wanted.map((w) => ({ ...w, entry: map.get(w.id) }));
+    const plan = wanted.map((w) => ({ ...w, entry: map.get(w.id) }))
+      .filter(({ entry: e }) => !e.pick || !dirs.some((d) => pathKey(d) !== pathKey(e.paths[0]) && isInside(e.paths[0], d)));
     const binCache = new Map();
     const planOut = [];
     for (const p of plan) {
@@ -56,9 +81,12 @@ export function register(router, ctx) {
     const jobId = `j${++state.clean.seq}`;
     const job = { jobId, status: 'running', freed: 0, movedToBin: 0, deletedPermanently: 0, items: [], drive: null };
     state.clean.jobs.set(jobId, job);
-    state.clean.queue = state.clean.queue.then(() => runJob(job, plan, { events, deps, env })).catch(() => {
+    state.clean.queue = state.clean.queue.then(async () => {
+      await ctx.index?.refresh(ctx.index.system, { mode: 'delta' }).catch(() => {});
+      await runJob(job, plan, { events, deps, env, index: ctx.index, settle: () => settle(job, plan) });
+    }).catch(() => {
       job.status = 'done';
-    }).finally(() => ctx.windowsSize?.forget());
+    });
     return reply(202, { jobId, plan: planOut });
   });
 
@@ -129,6 +157,7 @@ export function register(router, ctx) {
     }
     let freed = 0;
     try { freed = Math.max(0, (await deps.statfs(root)).free - before); } catch { /* sem medição */ }
+    ctx.afterClean?.(['system.recycle-bin']);
     return { freed };
   });
 }

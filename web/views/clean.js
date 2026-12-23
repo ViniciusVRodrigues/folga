@@ -59,14 +59,14 @@ function renderRunning(ctx, root, job) {
 }
 
 let finishing = false;
-async function finish(ctx, job) {
+export async function finish(ctx, job) {
   if (finishing || job.result) return;
   finishing = true;
   try {
     job.result = await ctx.api.job(job.jobId);
     ctx.state.cleanup && ctx.refreshCleanup(false, true);
     ctx.drop(job.meta);
-    if (ctx.state.route === 'clean') ctx.render({ focus: true });
+    ctx.cleaned(job);
   } catch (e) {
     ctx.announce(e.message);
   } finally { finishing = false; }
@@ -78,18 +78,18 @@ function renderResult(ctx, root, job) {
   const skippedAdmin = r.items.filter((i) => i.reason === 'admin-declined');
   const nameOf = (id) => job.meta.get(id)?.name || id;
   root.append(h('h1', { id: 'view-title', tabindex: '-1' }, t('clean.doneTitle')));
+  // o que está na Lixeira ainda ocupa o disco: só conta como liberado depois de esvaziar
+  const inBin = job.binEmptied ? 0 : r.movedToBin;
+  const freed = r.deletedPermanently + job.binEmptied;
   root.append(h('div', { class: 'card result' },
-    h('p', { class: 'stat-label' }, t('clean.freed')),
-    h('p', { class: 'stat-num num' }, formatBytes(r.freed)),
-    h('ul', { class: 'result-split' },
-      h('li', null, icon('trash'), h('span', null, t('clean.toBin')), h('span', { class: 'num' }, formatBytes(r.movedToBin))),
-      h('li', null, icon('flame'), h('span', null, t('clean.deleted')), h('span', { class: 'num' }, formatBytes(r.deletedPermanently)))),
+    freed || !inBin ? h('p', { class: 'stat-label' }, t('clean.freed')) : null,
+    freed || !inBin ? h('p', { class: 'stat-num num' }, formatBytes(freed)) : null,
+    inBin ? h('div', { class: 'result-bin' },
+      h('p', { class: 'stat-label' }, t('clean.toBin')),
+      h('p', { class: 'stat-num stat-bin num' }, formatBytes(inBin)),
+      h('p', { class: 'muted' }, t('clean.binHint')),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: (e) => ctx.emptyBin(e.currentTarget, job) }, icon('trash'), t('item.emptyBin'))) : null,
     r.drive?.root ? h('p', { class: 'num' }, t('clean.freeNow', { drive: r.drive.root.slice(0, 2), free: formatBytes(r.drive.free) })) : null));
-  if (r.movedToBin > 0 && !job.binEmptied) {
-    root.append(h('div', { class: 'card' }, h('p', null, t('clean.binHint', { size: formatBytes(r.movedToBin) })),
-      h('button', { class: 'btn', type: 'button', onclick: (e) => ctx.emptyBin(e.currentTarget, job) }, icon('trash'), t('item.emptyBin'))));
-  }
-  if (job.binEmptied) root.append(h('p', { class: 'banner', role: 'status' }, icon('check-circle'), h('span', null, t('clean.binEmptied', { size: formatBytes(job.binEmptied) }))));
   if (skippedAdmin.length) root.append(h('p', { class: 'banner banner-warn', role: 'status' }, icon('alert-triangle'), h('span', null, t('clean.adminDeclined'))));
   const partial = r.items.filter((i) => i.status === 'done' && i.reason);
   if (partial.length) {
@@ -99,8 +99,8 @@ function renderResult(ctx, root, job) {
   if (failed.length) {
     root.append(h('h2', null, t('clean.failures', { n: failed.length })),
       h('ul', { class: 'progress-list' }, failed.map((f) => h('li', { class: 'prog prog-failed' }, icon('octagon-x'), h('span', { class: 'prog-name' }, nameOf(f.itemId), job.meta.get(f.itemId)?.project ? h('span', { class: 'muted small' }, ' (' + job.meta.get(f.itemId).project + ')') : null), h('span', { class: 'muted small' }, reasonText(f.reason))))),
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => ctx.retry(failed.map((f) => f.itemId), job) }, icon('refresh'), t('clean.retry')));
+      h('button', { class: 'btn', type: 'button', onclick: () => ctx.retry(failed.map((f) => f.itemId), job) }, icon('refresh'), t('clean.retry')));
   }
-  root.append(h('p', null, h('a', { class: 'btn', href: '#/summary' }, t('clean.back'))));
+  root.append(h('p', null, h('a', { class: 'btn', href: job.from || '#/summary' }, t('clean.back'))));
   return root;
 }

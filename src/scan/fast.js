@@ -26,7 +26,8 @@ export function readerSha() {
   return cachedSha;
 }
 
-const psQuote = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+/** O PowerShell também fecha o texto com as aspas curvas. */
+export const psQuote = (s) => "'" + String(s).replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&') + "'";
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 
 /**
