@@ -6,6 +6,8 @@ import { isInside, protectedReason } from '../clean/guard.js';
 import { removeTree } from '../clean/remove.js';
 import { measure } from '../catalog/util.js';
 import { run } from '../clean/exec.js';
+import { openSessions, sessionUses } from '../usage.js';
+import { createGitState } from '../git-state.js';
 
 const DAY = 86400000;
 const t0 = Date.now();
@@ -74,7 +76,7 @@ export async function scanLinks(root, { maxDepth = 4 } = {}) {
 /** Nome da pasta de transcrições do Claude Code para um caminho. */
 export const claudeProjectDir = (p) => path.resolve(p).replace(/[^A-Za-z0-9]/g, '-');
 
-async function newestIn(dir, depth = 1) {
+export async function newestIn(dir, depth = 1) {
   let newest = 0;
   const ents = await readdir(dir);
   if (!ents) return 0;
@@ -218,6 +220,7 @@ async function evaluate(wt, repo, ctx) {
     return wt.prunable ? Object.assign(o, { decision: 'candidato', reason: 'sumiu', bytes: 0 }) : stay('inacessivel');
   }
   try { if (key(fs.realpathSync.native(o.path)) !== key(o.path)) return stay('link-no-caminho'); } catch { return stay('erro-caminho'); }
+  if (sessionUses(o.path, ctx.sessions())) return stay('sessao-aberta');
   let st;
   try { st = await statusOf(o.path); } catch { return stay('erro-git'); }
   if (st.dirty.length) return stay('sujo', { arquivos: st.dirty.slice(0, 10) });
@@ -240,6 +243,10 @@ async function evaluate(wt, repo, ctx) {
     o.bytes = (await measure([o.path])).size;
     return stay('ignorado-unico', { ignorados: unicos.map((s) => s.replace(/\/+$/, '')) });
   }
+  // o nome diz que se refaz, mas quem decide é o git: com algo versionado dentro, fica
+  const gitState = createGitState();
+  const states = await Promise.all(o.refaziveis.map((rel) => gitState(path.join(o.path, rel))));
+  if (states.some((s) => s !== 'ignored')) return stay(states.includes('error') ? 'erro-git' : 'versionado');
   return Object.assign(o, { decision: 'candidato' });
 }
 
@@ -277,11 +284,11 @@ async function removeOne(o, links) {
  */
 export async function runWorktrees({
   roots, excluir = [], refaziveis = [], diasParado = 3, remover = false, now = Date.now(),
-  claudeProjects = path.join(os.homedir(), '.claude', 'projects'), prLookup = ghMergedPr, fetch = true, log = () => {}, pausar = async () => null,
+  claudeProjects = path.join(os.homedir(), '.claude', 'projects'), sessions = openSessions, prLookup = ghMergedPr, fetch = true, log = () => {}, pausar = async () => null,
 } = {}) {
   const principals = new Map();
   const ctx = {
-    roots: roots.map((r) => path.resolve(r)), excluir: excluir.map((x) => path.resolve(x)), refaziveis, diasParado, now, claudeProjects, prLookup,
+    roots: roots.map((r) => path.resolve(r)), excluir: excluir.map((x) => path.resolve(x)), refaziveis, diasParado, now, claudeProjects, prLookup, sessions,
     principal: async (repo) => {
       if (!principals.has(repo)) {
         if (fetch) await gitTry(repo, ['fetch', '--quiet', '--prune', 'origin'], { timeout: 90000 });
@@ -363,6 +370,8 @@ export async function runWorktrees({
       } catch (e) { Object.assign(o, { decision: 'falhou', reason: e.message }); }
       continue;
     }
+    // a avaliação pode ter levado minutos: alguém pode ter aberto uma sessão nele
+    if (sessionUses(o.path, sessions())) { Object.assign(o, { decision: 'fica', reason: 'sessao-aberta' }); continue; }
     try {
       if (await inUse(o.path)) { Object.assign(o, { decision: 'fica', reason: 'em-uso' }); continue; }
     } catch (e) {

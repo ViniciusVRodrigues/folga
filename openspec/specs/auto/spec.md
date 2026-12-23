@@ -58,6 +58,10 @@ A remoção SHALL usar `git worktree remove` sem `--force` e SHALL manter a bran
 - **WHEN** a pasta do worktree não existe mais e o HEAD dele era solto, num commit que nenhuma ref contém
 - **THEN** a branch `guarda/<nome>` é criada antes de tirar só o registro desse worktree (sem `git worktree prune` no repositório inteiro)
 
+#### Scenario: Sessão aberta
+- **WHEN** há uma sessão do Claude Code aberta no worktree, ou num worktree que o contém, mesmo parada há dias
+- **THEN** ele fica inteiro, com o `node_modules`, e isso é conferido de novo logo antes de remover
+
 #### Scenario: Em uso
 - **WHEN** um processo tem um arquivo aberto ou o diretório atual dentro do worktree
 - **THEN** ele fica, com o motivo `em-uso`

@@ -43,7 +43,7 @@ export function register(router, ctx) {
   if (ctx.index) {
     ctx.warm.push(async () => {
       const root = ctx.index.system;
-      const r = await ctx.index.refresh(root, { wait: false });
+      const r = await ctx.index.refresh(root, { mode: 'show', wait: false });
       if (!ctx.index.has(root) && r.state === 'building') {
         // primeira leitura: a tela mostra o andamento e oferece a leitura rápida
         const scan = { id: 's' + (++state.seq), root, running: true, auto: true, controller: new AbortController(), result: null, admin: false };

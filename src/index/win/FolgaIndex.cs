@@ -804,6 +804,7 @@ public class FolgaIndex
 
     /// Atualiza o índice: "ok pastasRelidas ms", ou "building" (leitura completa em segundo plano).
     /// mode: "auto" lê tudo só se o diário não basta; "full" lê tudo; "delta" nunca lê tudo (responde "stale").
+    /// "show": o índice gravado já responde e uma segunda cópia é posta em dia por trás ("building").
     public static string Refresh(string root, string dir, int threads, string mode)
     {
         root = Norm(root);
@@ -813,14 +814,14 @@ public class FolgaIndex
         lock (gate)
         {
             if (building.ContainsKey(root)) return "building";
-            FolgaIndex ix;
+            FolgaIndex ix; bool behind = false;
             if (!open.TryGetValue(root, out ix))
             {
                 ix = new FolgaIndex(root, file, threads);
                 if (!ix.Load()) ix = null;
-                else { open[root] = ix; GC.Collect(); } // velho ou não, serve enquanto o novo é lido
+                else { open[root] = ix; behind = mode == "show"; GC.Collect(); } // velho ou não, serve enquanto o novo é lido
             }
-            if (ix != null && !full)
+            if (ix != null && !full && !behind)
             {
                 try
                 {
@@ -835,7 +836,18 @@ public class FolgaIndex
             var t = new Thread(delegate()
             {
                 bool ok = false;
-                try { fresh.Build(); ok = !fresh.stop; } catch { }
+                if (behind)
+                {
+                    try { ok = fresh.Load() && fresh.Update() >= 0 && !fresh.stop; } catch { }
+                    if (!ok && !fresh.stop) // o diário não alcança: lê tudo
+                        lock (gate)
+                        {
+                            FolgaIndex mine;
+                            if (!building.TryGetValue(root, out mine) || mine != fresh) return;
+                            building[root] = fresh = new FolgaIndex(root, file, threads);
+                        }
+                }
+                if (!ok) try { fresh.Build(); ok = !fresh.stop; } catch { }
                 lock (gate)
                 {
                     FolgaIndex now;

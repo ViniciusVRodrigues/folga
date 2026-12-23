@@ -1,3 +1,4 @@
+import { createGitState } from '../git-state.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import trashDefault from 'trash';
@@ -185,6 +186,7 @@ export const artifactDirs = (r) => (Array.isArray(r.pastas) ? r.pastas : [r.past
  */
 export async function runArtifacts(rules, { remover, now = Date.now(), env = process.env, record, trash = trashDefault }) {
   const pending = [];
+  const gitState = createGitState();
   for (const r of rules) {
     const ext = r.extensao.toLowerCase().replace(/^\*?\.?/, '.');
     const dirs = artifactDirs(r);
@@ -206,6 +208,8 @@ export async function runArtifacts(rules, { remover, now = Date.now(), env = pro
     }
     for (const f of old) {
       const chk = await checkPath(f.p, { allowedRoot: f.dir, env });
+      const saved = await gitState(f.p);
+      if (saved === 'tracked' || saved === 'error') { record({ tipo: 'artefato', caminho: f.p, resultado: 'pulado:versionado' }); continue; }
       if (!chk.ok) { record({ tipo: 'artefato', caminho: f.p, resultado: `pulado:${chk.reason}` }); continue; }
       if (!remover) { record({ tipo: 'artefato', caminho: f.p, bytes: f.size, resultado: 'simulado' }); continue; }
       if (await busy(f.p)) { record({ tipo: 'artefato', caminho: f.p, resultado: 'pulado:in-use' }); continue; }

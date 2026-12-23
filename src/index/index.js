@@ -6,6 +6,7 @@ import { createIndex } from './volume.js';
 import { readSnapshot, stopProcesses } from '../memory/snapshot.js';
 import { usedInside } from '../memory/wsl.js';
 import { adminTaskSize } from '../clean/admin.js';
+import { createCleanLog } from '../clean/log.js';
 
 const MIN = 60 * 1000;
 
@@ -61,6 +62,7 @@ export function fastParts({ dir } = {}) {
   return {
     index: createIndex(host),
     shelf,
+    cleanLog: createCleanLog(path.join(host.dir, '..', 'limpezas.jsonl')),
     // o Windows leva mais de 1 s para dizer o tamanho do cache de entrega dele
     windowsSize: lastAnswer(() => adminTaskSize('delivery-optimization'), {
       maxAge: 24 * 60 * MIN, load: () => shelf.read('entrega'), save: (v) => shelf.write('entrega', v),

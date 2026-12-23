@@ -3,7 +3,7 @@ import { h, icon, clear } from '../lib/dom.js';
 import { t } from '../i18n/index.js';
 import { formatBytes } from '../lib/format.js';
 import { buildModel, canConfirm, buildRequest, isPermanent, PICKS } from '../lib/selection.js';
-import { riskBadge } from './parts.js';
+import { inUseText, riskBadge } from './parts.js';
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], select, textarea, summary, pre[tabindex], [tabindex]:not([tabindex="-1"])';
 
@@ -70,15 +70,16 @@ export function openCleanModal(ctx, origin) {
   const index = ctx.index;
   let dest = 'trash'; // sempre começa pela opção que tem volta
   ctx.selection.setAll(dest);
-  const read = () => buildModel(ctx.selection, cats, index);
+  let withInUse = false; // o que está em uso só entra com um sim à parte
+  const read = () => buildModel(ctx.selection, cats, index, withInUse);
   let model = read();
 
-  if (!model.count) {
+  if (!model.count && !model.inUse.items.length) {
     const e = openDialog({ title: t('modal.title'), origin, body: h('p', null, t('modal.empty')), footer: [h('button', { class: 'btn', type: 'button', 'data-initial': '', onclick: () => e.close() }, t('action.close'))] });
     return;
   }
 
-  const all = () => [...model.groups.flatMap((g) => g.lines), ...model.admin.items];
+  const all = () => [...model.groups.flatMap((g) => g.lines), ...model.admin.items, ...model.inUse.items];
   const canChoose = all().some((l) => l.canChoose);
   let ack = false;
   const confirm = h('button', { class: 'btn btn-danger', type: 'button', onclick: go }, icon('trash'), t('modal.confirm', { n: model.count, size: formatBytes(model.total) }));
@@ -109,9 +110,21 @@ export function openCleanModal(ctx, origin) {
       h('h3', null, h('span', null, g.category.name), h('span', { class: 'num muted' }, formatBytes(g.subtotal))),
       h('ul', null, g.lines.map(lineEl)))));
     if (model.admin.items.length) list.append(adminSection());
+    if (model.inUse.items.length) list.prepend(inUseSection());
+    clear(confirm).append(icon('trash'), t('modal.confirm', { n: model.count, size: formatBytes(model.total) }));
     clear(ackSlot);
     if (model.needsAck) ackSlot.append(h('label', { class: 'ack' }, h('input', { type: 'checkbox', class: 'chk', checked: ack, onchange: (e) => { ack = e.target.checked; confirm.disabled = !canConfirm(model, ack); } }), h('span', null, t('modal.ack'))));
     confirm.disabled = !canConfirm(model, ack);
+  }
+
+  function inUseSection() {
+    const { items, subtotal } = model.inUse;
+    return h('section', { class: 'dlg-group', 'aria-label': t('inUse.title') },
+      h('h3', null, h('span', null, icon('alert-triangle'), t('inUse.title')), h('span', { class: 'num muted' }, formatBytes(subtotal))),
+      h('ul', null, items.map((l) => h('li', { class: 'dlg-line' },
+        h('div', { class: 'dlg-line-main' }, h('span', { class: 'dlg-name', title: l.item.paths?.[0] }, l.item.name), h('span', { class: 'num' }, formatBytes(l.item.size))),
+        h('span', { class: 'muted small' }, inUseText(l.item.inUse))))),
+      h('label', { class: 'ack' }, h('input', { type: 'checkbox', class: 'chk', 'data-inuse': '', checked: withInUse, onchange: (e) => { withInUse = e.target.checked; paint(); list.querySelector('[data-inuse]')?.focus(); } }), h('span', null, t('inUse.confirm', { n: items.length }))));
   }
 
   function adminSection() {
@@ -137,7 +150,7 @@ export function openCleanModal(ctx, origin) {
 
   async function go() {
     confirm.disabled = true;
-    const items = buildRequest(ctx.selection, index);
+    const items = buildRequest(ctx.selection, index, withInUse);
     d.close();
     await ctx.startClean(items);
   }

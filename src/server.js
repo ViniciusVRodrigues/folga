@@ -31,35 +31,35 @@ function tokenOk(given, expected) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-async function serveStatic(req, res, url, webRoot) {
+/** A tela inteira na memória: a atualização automática troca os arquivos com o programa aberto, e tela nova não fala com programa velho. */
+function readWeb(webRoot) {
+  const files = new Map();
+  for (const e of fs.readdirSync(webRoot, { recursive: true, withFileTypes: true })) {
+    if (!e.isFile()) continue;
+    const file = path.join(e.parentPath ?? e.path, e.name);
+    files.set('/' + path.relative(webRoot, file).split(path.sep).join('/'), fs.readFileSync(file));
+  }
+  return files;
+}
+
+function serveStatic(req, res, url, web) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendError(res, 404, 'NOT_FOUND', 'Não encontrado');
   let rel;
   try { rel = decodeURIComponent(url.pathname); } catch { return sendError(res, 400, 'BAD_REQUEST', 'Caminho inválido'); }
-  if (rel.includes('\0')) return sendError(res, 400, 'BAD_REQUEST', 'Caminho inválido');
   if (rel.endsWith('/')) rel += 'index.html';
-  const root = path.resolve(webRoot);
-  const file = path.resolve(root, '.' + path.sep + path.normalize(rel).replace(/^[\\/]+/, ''));
-  if (file !== root && !file.startsWith(root + path.sep)) return sendError(res, 404, 'NOT_FOUND', 'Não encontrado');
-  try {
-    const st = await fs.promises.stat(file);
-    if (!st.isFile()) return sendError(res, 404, 'NOT_FOUND', 'Não encontrado');
-    res.writeHead(200, {
-      'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Content-Length': st.size,
-    });
-    if (req.method === 'HEAD') return res.end();
-    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
-  } catch {
-    sendError(res, 404, 'NOT_FOUND', 'Não encontrado');
-  }
+  const body = web.get(rel); // só o que foi lido da pasta: não há caminho para escapar dela
+  if (!body) return sendError(res, 404, 'NOT_FOUND', 'Não encontrado');
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(rel).toLowerCase()] || 'application/octet-stream', 'Content-Length': body.length });
+  return res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFAULT_WEB_ROOT, token, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf, windowsSize, closeFast } = {}) {
+export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFAULT_WEB_ROOT, token, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf, windowsSize, usage, cleanLog, closeFast } = {}) {
   token = token || crypto.randomBytes(32).toString('hex');
   const events = createEvents();
   const state = { scan: null, seq: 0 };
   const router = createRouter();
-  const ctx = { events, state, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf, windowsSize };
+  const web = readWeb(path.resolve(webRoot));
+  const ctx = { events, state, largeFileMin, catalog, clean, scanTree, memory, startup, index, shelf, windowsSize, usage, cleanLog };
   ctx.picks = createPicks({ env: catalog?.env || process.env });
   ctx.warm = []; // o que a primeira tela mostra
   ctx.warmNext = []; // o resto, para não disputar o disco com ela
@@ -84,7 +84,7 @@ export async function startServer({ port = 0, host = '127.0.0.1', webRoot = DEFA
         if (!(await router.handle(req, res, url))) sendError(res, 404, 'NOT_FOUND', 'Rota não encontrada');
         return;
       }
-      await serveStatic(req, res, url, webRoot);
+      serveStatic(req, res, url, web);
     } catch {
       if (!res.headersSent) sendError(res, 500, 'INTERNAL', 'Erro interno');
       else res.end();

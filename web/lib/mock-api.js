@@ -348,6 +348,7 @@ export function createMockApi({ delay = 120, adminDeclined = false, health } = {
       const script = '$ErrorActionPreference = \'Continue\'\n' + items.map((i) => `Get-ChildItem -LiteralPath '${i.paths[0]}' -Force | Remove-Item -Recurse -Force  # ${i.id}`).join('\n') + '\n';
       return wait({ script, sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' });
     },
+    async inUse() { return { items: {} }; },
     async clean(items) {
       const all = new Map(cleanup.flatMap((c) => c.items.map((i) => [i.id, i])));
       for (const x of items) if (x.id.startsWith('p:')) all.set(x.id, { id: x.id, action: 'clean', size: (scanRoot && findNode(scanRoot, x.id.slice(2))?.size) || GB, inUseBy: [] });

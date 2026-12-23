@@ -6,7 +6,7 @@ import { formatBytes } from '../lib/format.js';
 const REASON_KEY = {
   'in-use': k('reason.in-use'), 'access-denied': k('reason.access-denied'), 'not-found': k('reason.not-found'),
   'too-deep': k('reason.too-deep'), 'admin-declined': k('reason.admin-declined'), protected: k('reason.protected'), reparse: k('reason.reparse'),
-  'outside-root': k('reason.outside-root'), 'would-be-permanent': k('reason.would-be-permanent'), 'command-failed': k('reason.command-failed'), timeout: k('reason.timeout'),
+  'outside-root': k('reason.outside-root'), versioned: k('reason.versioned'), 'project-in-use': k('reason.project-in-use'), 'would-be-permanent': k('reason.would-be-permanent'), 'command-failed': k('reason.command-failed'), timeout: k('reason.timeout'),
 };
 const STATUS_KEY = { pending: k('clean.status.pending'), running: k('clean.status.running'), done: k('clean.status.done'), failed: k('clean.status.failed'), skipped: k('clean.status.skipped') };
 const STATUS_ICON = { pending: 'info', running: 'refresh', done: 'check-circle', failed: 'octagon-x', skipped: 'alert-triangle' };
@@ -99,7 +99,7 @@ function renderResult(ctx, root, job) {
   if (failed.length) {
     root.append(h('h2', null, t('clean.failures', { n: failed.length })),
       h('ul', { class: 'progress-list' }, failed.map((f) => h('li', { class: 'prog prog-failed' }, icon('octagon-x'), h('span', { class: 'prog-name' }, nameOf(f.itemId), job.meta.get(f.itemId)?.project ? h('span', { class: 'muted small' }, ' (' + job.meta.get(f.itemId).project + ')') : null), h('span', { class: 'muted small' }, reasonText(f.reason))))),
-      h('button', { class: 'btn', type: 'button', onclick: () => ctx.retry(failed.map((f) => f.itemId), job) }, icon('refresh'), t('clean.retry')));
+      !failed.some((f) => f.reason !== 'project-in-use') ? null : h('button', { class: 'btn', type: 'button', onclick: () => ctx.retry(failed.filter((f) => f.reason !== 'project-in-use').map((f) => f.itemId), job) }, icon('refresh'), t('clean.retry')));
   }
   root.append(h('p', null, h('a', { class: 'btn', href: job.from || '#/summary' }, t('clean.back'))));
   return root;

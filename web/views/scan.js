@@ -63,6 +63,7 @@ export function renderLarge(ctx) {
           h('th', { scope: 'row' }, h('span', { class: 'file-name' }, item.name), h('code', { class: 'path', title: f.path }, middleEllipsis(f.path.slice(0, -item.name.length - 1), 70))),
           h('td', { class: 'num r' }, formatBytes(f.size)),
           h('td', null, formatDate(f.mtime))))))));
+      ctx.checkInUse(files.filter((f) => !f.locked).map((f) => f.id));
     } catch (e) {
       if (mounted) clear(out).append(h('p', { class: 'error', role: 'alert' }, e.message));
     }

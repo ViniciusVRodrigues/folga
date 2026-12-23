@@ -58,6 +58,18 @@ test('item permanente leva confirmPermanent no pedido', () => {
   assert.deepEqual(buildRequest(sel, idx), [{ id: 'x.perm', mode: 'trash', confirmPermanent: true }]);
 });
 
+test('projeto em uso ou mexido há pouco não entra no botão de limpar, e só vai no pedido com o sim à parte', () => {
+  const dev = (id, o) => ({ id, name: id, size: 10, risk: 'low', action: 'clean', regenerable: true, paths: ['C:\\' + id], project: { root: 'C:\\' + id }, ...o });
+  const cats = [{ id: 'dev', name: 'Dev', items: [dev('uso', { inUse: 'session', preselect: false }), dev('ontem', { preselect: false }), dev('velho', { preselect: true })] }];
+  assert.deepEqual(safePreselect(cats), ['velho']);
+  const idx = indexItems(cats);
+  const sel = createSelection();
+  sel.replace(['uso', 'velho']);
+  assert.deepEqual(buildRequest(sel, idx).map((x) => x.id), ['velho']);
+  assert.deepEqual([buildModel(sel, cats).total, buildModel(sel, cats, idx, true).total], [10, 20]);
+  assert.deepEqual(buildRequest(sel, idx, true).map((x) => [x.id, x.confirmInUse]), [['uso', true], ['velho', undefined]]);
+});
+
 test('pasta marcada no mapa já leva o que está dentro dela', () => {
   const pick = (p, size) => ({ id: 'p:' + p, name: p, size, risk: 'medium', action: 'clean', paths: [p], pick: true });
   const items = [pick('C:\\a', 100), pick('C:\\a\\b\\c.bin', 40), pick('C:\\ab', 5)];

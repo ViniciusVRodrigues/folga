@@ -2,7 +2,7 @@ import { h, icon } from '../lib/dom.js';
 import { t } from '../i18n/index.js';
 import { formatBytes, formatRelative } from '../lib/format.js';
 import { measureBanner, itemCard, riskBadge, guidedActions, stepsDetails, detailsBlock, lastUsedLine } from './parts.js';
-import { isSelectable } from '../lib/selection.js';
+import { isSafe, isSelectable } from '../lib/selection.js';
 
 export function renderCategory(ctx, id) {
   const cat = ctx.state.cleanup?.categories.find((c) => c.id === id && c.items.length);
@@ -14,8 +14,8 @@ export function renderCategory(ctx, id) {
     return root;
   }
   root.append(h('h1', { id: 'view-title', tabindex: '-1' }, cat.name), h('p', { class: 'muted' }, t('category.total', { size: formatBytes(cat.size), n: cat.items.length })));
-  const safe = cat.items.filter((i) => i.risk === 'low' && i.action === 'clean' && !i.needsAdmin);
-  const all = cat.items.filter(isSelectable);
+  const safe = cat.items.filter(isSafe);
+  const all = cat.items.filter((i) => isSelectable(i) && !i.inUse);
   const mark = (list, label) => h('button', { class: 'btn', type: 'button', onclick: () => { list.forEach((i) => ctx.selection.add(i.id)); ctx.syncChecks(); } }, icon('check-circle'), label);
   const buttons = [
     safe.length && safe.length < all.length && cat.id !== 'downloads' ? mark(safe, t('category.selectSafe', { n: safe.length })) : null,

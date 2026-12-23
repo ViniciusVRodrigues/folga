@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { runWorktrees } from '../src/auto/worktrees.js';
+import { openSessions } from '../src/usage.js';
 
 const DAY = 86400000;
 const later = () => Date.now() + 10 * DAY; // tudo parece parado há 10 dias
@@ -144,6 +145,34 @@ test('sessão aberta num worktree pai protege o worktree aninhado nele', async (
   fs.utimesSync(f, t, t);
   const res = await runWorktrees(opts({ roots: [pai.base, filho.base], claudeProjects: projects }));
   assert.equal(find(res, aninhado).reason, 'recente');
+});
+
+test('sessão aberta agora, mesmo sem transcrição recente: o worktree e o node_modules dele ficam', async () => {
+  const r = makeRepo('sessao-viva');
+  const [a, b, c] = ['a', 'b', 'c'].map((n) => r.add(n));
+  for (const wt of [a, b, c]) write(path.join(wt, 'node_modules', 'pkg', 'index.js'));
+  const dir = path.join(tmp, '_sessions');
+  write(path.join(dir, '1.json'), JSON.stringify({ pid: process.pid, cwd: path.join(a, 'ui') }));
+  write(path.join(dir, '2.json'), JSON.stringify({ pid: 2 ** 30, cwd: b })); // o processo já morreu
+  let asked = 0;
+  // em `c` a sessão abre depois da avaliação, antes da remoção
+  const sessions = () => [...openSessions(dir), ...(++asked > 3 ? [c] : [])];
+  const res = await runWorktrees(opts({ roots: [r.base], sessions }));
+  assert.deepEqual([a, b, c].map((p) => find(res, p).reason || find(res, p).decision), ['sessao-aberta', 'removido', 'sessao-aberta']);
+  assert.deepEqual([a, b, c].map((p) => fs.existsSync(path.join(p, 'node_modules', 'pkg', 'index.js'))), [true, false, true]);
+});
+
+test('pasta com nome de build, ignorada mas com arquivo versionado dentro, não é apagada', async () => {
+  const r = makeRepo('build-versionado');
+  const a = r.add('a');
+  write(path.join(a, 'dist', 'icone.mjs'));
+  git(a, 'add', '-f', 'dist/icone.mjs');
+  git(a, 'commit', '-q', '-m', 'icone');
+  r.squashIntoMain('feat/a');
+  write(path.join(a, 'dist', 'saida.js'));
+  const w = find(await runWorktrees(opts({ roots: [r.base] })), a);
+  assert.ok(['versionado', 'ignorado-unico'].includes(w.reason), JSON.stringify(w));
+  assert.ok(fs.existsSync(path.join(a, 'dist', 'icone.mjs')));
 });
 
 test('arquivo ignorado que não se refaz (.env) impede a remoção e é listado', async () => {

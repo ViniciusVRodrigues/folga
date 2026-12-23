@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { walkLite, measure, dynId, makeItem, lstatSafe, readdirSafe, pathKey, diskIndex } from './util.js';
 import { toLongPath } from '../scan/walk.js';
+import { createGitState } from '../git-state.js';
 
 const DAY = 86400000;
 
@@ -132,7 +133,7 @@ export async function scanDevRoots(roots, { maxDepth = 8 } = {}) {
 }
 
 /** Itens de artefatos de projeto, um por artefato, agrupados por `project`. */
-export async function projectItems(found, { now = Date.now() } = {}) {
+export async function projectItems(found, { now = Date.now(), usage, gitState = createGitState() } = {}) {
   const touched = new Map();
   const touchedOf = (project) => {
     const k = pathKey(project);
@@ -140,8 +141,13 @@ export async function projectItems(found, { now = Date.now() } = {}) {
     return touched.get(k);
   };
   const items = await Promise.all(found.map(async (a) => {
+    // versionado é código, seja qual for o nome da pasta; sem resposta do git, na dúvida não é oferecido
+    const saved = await gitState(a.path);
+    if (saved === 'tracked' || saved === 'error') return null;
+    const unsaved = saved === 'unsaved';
     const [m, lt] = await Promise.all([measure([a.path]), touchedOf(a.project)]);
     if (!m.size) return null;
+    const inUse = await usage?.of(a.path) || (unsaved ? 'unsaved' : null);
     const art = ARTIFACTS[a.name];
     const name = path.basename(a.project) || a.project;
     return makeItem({
@@ -149,9 +155,9 @@ export async function projectItems(found, { now = Date.now() } = {}) {
       category: 'dev', group: 'Projetos de dev',
       name: `${art.label} de ${name}`,
       whatItIs: art.what,
-      afterCleaning: art.after,
-      risk: 'low', action: 'clean', method: 'trash', regenerable: true,
-      preselect: !!lt && now - lt > 30 * DAY,
+      afterCleaning: unsaved ? 'O git não guarda nem ignora esta pasta: ela pode ter trabalho que só existe aqui.' : art.after,
+      risk: unsaved ? 'medium' : 'low', action: 'clean', method: 'trash', regenerable: !unsaved, checked: true,
+      preselect: !inUse && !!lt && now - lt > 30 * DAY, inUse,
       paths: [a.path], roots: [a.project], size: m.size, unreadable: m.unreadable > 0,
       lastUsed: lt ? new Date(lt).toISOString() : null,
       project: { root: a.project, name, lastTouched: lt ? new Date(lt).toISOString() : null },
@@ -161,11 +167,14 @@ export async function projectItems(found, { now = Date.now() } = {}) {
 }
 
 /** Itens de dumps de memória e modelos de IA. */
-export async function fileItems(found) {
+export async function fileItems(found, { gitState = createGitState() } = {}) {
   const items = [];
   for (const f of found) {
     const st = await lstatSafe(f.path);
     if (!st || !st.isFile()) continue;
+    const saved = await gitState(f.path);
+    if (saved === 'tracked' || saved === 'error') continue;
+    const git = { checked: true, inUse: saved === 'unsaved' ? 'unsaved' : null };
     const m = await measure([f.path]);
     if (f.kind === 'model') {
       if (st.size < MODEL_MIN) continue;
@@ -174,7 +183,7 @@ export async function fileItems(found) {
         name: `Modelo de IA ${path.basename(f.path)}`,
         whatItIs: 'Arquivo de modelo de inteligência artificial, geralmente baixado para rodar na sua máquina.',
         afterCleaning: 'Se você usar o modelo de novo, será preciso baixar tudo outra vez.',
-        risk: 'medium', action: 'clean', method: 'trash', regenerable: false, preselect: false,
+        risk: 'medium', action: 'clean', method: 'trash', regenerable: false, preselect: false, ...git,
         paths: [f.path], size: m.size, lastUsed: new Date(st.mtimeMs).toISOString(),
       }));
     } else {
@@ -183,7 +192,7 @@ export async function fileItems(found) {
         name: `Dump de memória ${path.basename(f.path)}`,
         whatItIs: 'Arquivo que um programa grava quando trava, com o conteúdo da memória. Serve só para achar o erro.',
         afterCleaning: 'Nada muda no uso do computador. Você só perde o registro daquele erro.',
-        risk: 'low', action: 'clean', method: 'trash', regenerable: false, preselect: true,
+        risk: 'low', action: 'clean', method: 'trash', regenerable: false, preselect: !git.inUse, ...git,
         paths: [f.path], size: m.size, lastUsed: new Date(st.mtimeMs).toISOString(),
       }));
     }

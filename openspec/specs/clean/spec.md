@@ -51,3 +51,43 @@ Ao terminar, o servidor SHALL tirar do catálogo e do mapa o que saiu do disco e
 - **WHEN** a limpeza termina e a pessoa abre a categoria
 - **THEN** os itens limpos não estão mais lá
 
+### Requirement: Projeto em uso não sai sem um sim à parte
+O app SHALL tratar como em uso o projeto com sessão do Claude Code aberta, programa rodando com um caminho dele, outra pasta do repositório ligada a ele por link, ou mexido nos últimos 3 dias. Vale para as pastas de projeto da lista e para o que se escolhe no mapa e em "Arquivos grandes". O servidor SHALL conferir de novo na hora de limpar.
+
+#### Scenario: Marcar tudo
+- **WHEN** a pessoa usa o botão de limpar do resumo, "Marcar os N itens", Ctrl+A ou Shift+clique
+- **THEN** o que está em uso fica de fora, com o selo "Em uso"
+
+#### Scenario: Botão do resumo
+- **WHEN** um projeto foi mexido nos últimos 30 dias
+- **THEN** as pastas dele não entram no botão de limpar do resumo
+
+#### Scenario: Marcado um a um
+- **WHEN** a pessoa marca um item em uso e abre a confirmação
+- **THEN** ele aparece separado, com o motivo, e só sai se a pessoa marcar também a caixa dele
+
+#### Scenario: Pedido sem a confirmação
+- **WHEN** o pedido de limpeza traz um item em uso sem a confirmação dele
+- **THEN** o servidor não o apaga e diz o motivo; os outros itens seguem
+
+### Requirement: O git decide o que é artefato
+O nome da pasta (`build`, `dist`, `node_modules`...) SHALL NOT bastar para chamá-la de lixo. O app SHALL perguntar ao git antes de oferecer e de novo antes de apagar, nas telas e no modo automático.
+
+#### Scenario: Pasta versionada
+- **WHEN** a pasta tem algum arquivo versionado, ou o git não responde
+- **THEN** ela não entra na lista de limpeza, e o servidor não a apaga nem com a confirmação à parte
+
+#### Scenario: Nem versionada nem ignorada
+- **WHEN** a pasta tem arquivo que o git não versiona nem ignora, ou se chama `build`, `dist`, `bin`, `obj` ou `target` e está fora de um repositório
+- **THEN** ela conta como algo que não se refaz: fica fora de qualquer marcação em lote, só vai para a Lixeira e pede a confirmação à parte
+
+#### Scenario: Escolhida no mapa
+- **WHEN** a pessoa marca no mapa ou em "Arquivos grandes" algo que o git versiona ou desconhece
+- **THEN** o item aparece com o motivo e só sai, para a Lixeira, com a confirmação à parte
+
+### Requirement: Registro do que saiu
+O app SHALL escrever em `%LOCALAPPDATA%\folga\limpezas.jsonl`, antes e depois de cada item limpo pela tela, a hora, os caminhos, o destino e o resultado. O arquivo fica só neste PC.
+
+#### Scenario: Saber o que aconteceu
+- **WHEN** uma pasta some depois de uma limpeza
+- **THEN** o registro diz a que horas saiu e se foi para a Lixeira ou apagada de vez
