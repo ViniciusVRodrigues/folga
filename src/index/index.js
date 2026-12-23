@@ -35,11 +35,12 @@ export function lastAnswer(ask, { maxAge, load, save, now = Date.now } = {}) {
   let turn = 0;
   const again = (...args) => {
     const mine = turn;
-    asking ||= ask(...args).then((value) => {
+    if (asking) return asking;
+    const mineAsk = asking = ask(...args).then((value) => {
       if (value !== null && mine === turn) { last = { at: now(), value }; save?.(last); }
       return value;
-    }).finally(() => { asking = null; });
-    return asking;
+    }).finally(() => { if (asking === mineAsk) asking = null; });
+    return mineAsk;
   };
   const get = (...args) => {
     const asked = again(...args);

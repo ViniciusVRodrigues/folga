@@ -23,6 +23,7 @@ export async function lookForUpdate({ root = ROOT, fetchTimeout = 20000 } = {}) 
   const git = gitAt(root);
   try {
     if (!fs.statSync(path.join(root, '.git')).isDirectory() || await git(['rev-parse', '--abbrev-ref', 'HEAD']) !== 'main') return false;
+    if (await git(['status', '--porcelain', '--untracked-files=no'])) return false;
     await git(FETCH, fetchTimeout);
     const to = await git(['rev-parse', 'refs/remotes/origin/main']);
     if (await git(['rev-parse', 'HEAD']) === to || isRefused(root, to)) return false;

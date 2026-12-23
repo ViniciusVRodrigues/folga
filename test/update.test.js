@@ -106,6 +106,9 @@ test('ao abrir não usa a rede: a versão buscada na vez anterior entra na próx
   assert.equal(await lookForUpdate({ root: s.app }), true);
   assert.equal(s.code(), '// v1', 'com o programa aberto nada muda');
   assert.equal(updateWaiting({ root: s.app }), true);
+  fs.writeFileSync(path.join(s.app, 'bin', 'folga.js'), '// meu\n');
+  assert.equal(await lookForUpdate({ root: s.app }), false, 'com mudança local não promete versão nova');
+  git(s.app, 'checkout', '-q', '--', '.');
   fs.renameSync(s.remote, s.remote + '.fora');
   assert.equal((await updateSelf({ root: s.app, fetch: false })).updated, true);
   assert.equal(s.code(), '// v2');

@@ -94,9 +94,8 @@ if (!noOpen && process.platform === 'win32') {
   execFile('cmd', ['/c', 'start', '', srv.url], { windowsHide: true }, () => {});
 }
 
-srv.warm().then(async () => {
-  if (args.includes('--sem-atualizar')) return;
-  const { lookForUpdate } = await import('../src/update.js');
+srv.warm().catch(() => {});
+if (!args.includes('--sem-atualizar')) import('../src/update.js').then(async ({ lookForUpdate }) => {
   if (await lookForUpdate()) console.log('folga: há versão nova; ela entra na próxima vez que você abrir.');
 }).catch(() => {});
 
