@@ -1,0 +1,55 @@
+// Atualização pelo git: busca a main no GitHub e só avança (fast-forward) numa pasta sem mudanças.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { run } from './clean/exec.js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+const NPM = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+
+/**
+ * Devolve { updated, from, to } ou { updated: false, reason }. Nunca lança: sem rede, sem git ou com a pasta
+ * mexida, o folga segue com a versão que tem. A versão nova só fica se abrir; senão volta a anterior,
+ * e aquela mesma versão não é tentada de novo.
+ */
+export async function updateSelf({ root = ROOT, fetchTimeout = 20000 } = {}) {
+  const no = (reason) => ({ updated: false, reason });
+  // Num worktree, .git é um arquivo: é cópia de trabalho de alguém, não a instalada.
+  try { if (!fs.statSync(path.join(root, '.git')).isDirectory()) return no('cópia de trabalho'); } catch { return no('instalado sem git'); }
+  const git = async (args, timeout = 60000) => (await run('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, env: ENV, timeout })).stdout.trim();
+  const node = (args, timeout) => run(process.execPath, args, { cwd: root, timeout });
+  const install = () => node([NPM, 'install', '--ignore-scripts', '--no-audit', '--no-fund'], 300000);
+
+  try {
+    if (await git(['rev-parse', '--abbrev-ref', 'HEAD']) !== 'main') return no('fora da branch main');
+    if (await git(['status', '--porcelain', '--untracked-files=no'])) return no('há mudanças locais');
+  } catch { return no('o git não respondeu'); }
+  try { await git(['fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'], fetchTimeout); } catch { return no('sem acesso ao GitHub'); }
+
+  const refused = path.join(root, '.git', 'folga-versao-recusada');
+  let from;
+  let to;
+  let deps = false;
+  try {
+    from = await git(['rev-parse', 'HEAD']);
+    to = await git(['rev-parse', 'refs/remotes/origin/main']);
+    if (from === to) return no('já está na última versão');
+    if (fs.existsSync(refused) && fs.readFileSync(refused, 'utf8') === to) return no('a versão nova não abriu neste PC');
+    deps = !!(await git(['diff', '--name-only', from, to, '--', 'package-lock.json']));
+    await git(['merge', '--quiet', '--ff-only', to]);
+  } catch { return no('não dá para avançar sem perder o que há aqui'); }
+
+  try {
+    if (deps) await install();
+    await node([path.join(root, 'bin', 'folga.js'), '--conferir'], 60000);
+    return { updated: true, from: from.slice(0, 7), to: to.slice(0, 7) };
+  } catch {
+    try {
+      await git(['reset', '--quiet', '--keep', from]);
+      fs.writeFileSync(refused, to);
+      if (deps) await install();
+    } catch { return no('a versão nova não abriu e não deu para voltar à anterior'); }
+    return no('a versão nova não abriu; voltou a anterior');
+  }
+}

@@ -4,6 +4,30 @@ process.env.UV_THREADPOOL_SIZE ??= process.argv[2] === 'auto' ? '4' : '32';
 
 const args = process.argv.slice(2);
 
+if (args[0] === '--conferir') {
+  // Só carrega tudo e sai: é como a atualização sabe que a versão nova abre.
+  await import('../src/server.js');
+  await import('../src/auto/run.js');
+  process.exit(0);
+}
+
+/** Atualiza e, se mudou de versão, roda este mesmo comando nela. FOLGA_ATUALIZADO evita repetir. */
+async function updateAndRerun() {
+  if (args.includes('--sem-atualizar') || process.env.FOLGA_ATUALIZADO) return;
+  const { updateSelf } = await import('../src/update.js');
+  const r = await updateSelf();
+  if (!r.updated) {
+    if (/abriu/.test(r.reason)) console.log(`folga: ${r.reason}.`);
+    return;
+  }
+  console.log(`folga: atualizado (${r.from} -> ${r.to}).`);
+  const { spawn } = await import('node:child_process');
+  const child = spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', windowsHide: true, env: { ...process.env, FOLGA_ATUALIZADO: '1' } });
+  process.on('SIGINT', () => {}); // o Ctrl+C chega também ao filho, que encerra o servidor
+  const code = await new Promise((resolve) => { child.on('error', () => resolve(1)); child.on('exit', (c) => resolve(c ?? 1)); });
+  process.exit(code);
+}
+
 if (args[0] === 'auto') {
   // Modo automático, sem tela (tarefa agendada). Só age com a configuração local; simula por padrão.
   // Prioridade ociosa: git, docker e PowerShell abertos daqui herdam.
@@ -11,6 +35,9 @@ if (args[0] === 'auto') {
   try { os.setPriority(os.constants.priority.PRIORITY_LOW); } catch { /* segue na prioridade normal */ }
   const { runAuto } = await import('../src/auto/run.js');
   const c = args.indexOf('--config');
+  const { existsSync } = await import('node:fs');
+  const { defaultConfigPath } = await import('../src/auto/config.js');
+  if (existsSync(c !== -1 ? args[c + 1] ?? '' : defaultConfigPath())) await updateAndRerun(); // desligado não usa a rede
   try {
     const res = await runAuto({ simular: args.includes('--simular'), agora: args.includes('--agora'), ...(c !== -1 ? { configPath: args[c + 1] } : {}) });
     if (res.desligado) console.log(`folga auto: desligado (sem ${res.configPath}); nada feito.`);
@@ -28,6 +55,8 @@ if (args[0] === 'auto') {
     process.exit(1);
   }
 }
+
+await updateAndRerun();
 
 const { execFile } = await import('node:child_process');
 const { startServer } = await import('../src/server.js');
