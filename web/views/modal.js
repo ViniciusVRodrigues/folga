@@ -2,7 +2,7 @@
 import { h, icon, clear } from '../lib/dom.js';
 import { t } from '../i18n/index.js';
 import { formatBytes } from '../lib/format.js';
-import { buildModel, canConfirm, buildRequest, isPermanent, PICKS } from '../lib/selection.js';
+import { buildModel, canConfirm, buildRequest, isPermanent, DEFAULT_MODE, PICKS } from '../lib/selection.js';
 import { inUseText, riskBadge } from './parts.js';
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], select, textarea, summary, pre[tabindex], [tabindex]:not([tabindex="-1"])';
@@ -68,7 +68,7 @@ export function openCleanModal(ctx, origin) {
     ...(ctx.state.cleanup?.categories || []).filter((c) => c.items.length),
   ];
   const index = ctx.index;
-  let dest = 'trash'; // sempre começa pela opção que tem volta
+  let dest = DEFAULT_MODE; // a escolha vale só para esta confirmação
   ctx.selection.setAll(dest);
   let withInUse = false; // o que está em uso só entra com um sim à parte
   const read = () => buildModel(ctx.selection, cats, index, withInUse);
@@ -93,15 +93,20 @@ export function openCleanModal(ctx, origin) {
         h('span', null, t(m === 'trash' ? 'modal.optBin' : 'modal.optDelete')))))
     : all().every((l) => !l.permanent) ? h('p', { class: 'dest dest-trash' }, icon('trash'), t('modal.toBin')) : null;
 
+  /** Com tudo indo para o destino escolhido, só a exceção leva selo. */
+  function destBadge(it) {
+    const perm = isPermanent(ctx.selection, it);
+    if (perm === (canChoose && dest === 'delete')) return null;
+    return h('span', { class: 'dest ' + (perm ? 'dest-perm' : 'dest-trash') }, icon(perm ? 'flame' : 'trash'), perm ? t('modal.permanent') : t('modal.toBin'));
+  }
+
   function lineEl(line) {
     const it = line.item;
-    const perm = isPermanent(ctx.selection, it);
-    // com tudo indo para o destino escolhido, só a exceção leva selo
-    const odd = perm !== (canChoose ? dest === 'delete' : false);
+    const badge = destBadge(it);
     return h('li', { class: 'dlg-line' },
       h('div', { class: 'dlg-line-main' }, h('span', { class: 'dlg-name', title: it.paths?.[0] }, it.name), h('span', { class: 'num' }, formatBytes(it.size))),
-      it.risk !== 'low' && !it.pick || odd ? h('div', { class: 'item-badges' }, it.risk !== 'low' && !it.pick ? riskBadge(it.risk) : null,
-        odd ? h('span', { class: 'dest ' + (perm ? 'dest-perm' : 'dest-trash') }, icon(perm ? 'flame' : 'trash'), perm ? t('modal.permanent') : t('modal.toBin')) : null) : null);
+      it.risk !== 'low' && !it.pick || badge ? h('div', { class: 'item-badges' }, it.risk !== 'low' && !it.pick ? riskBadge(it.risk) : null,
+        badge) : null);
   }
 
   function paint() {
@@ -123,7 +128,7 @@ export function openCleanModal(ctx, origin) {
       h('h3', null, h('span', null, icon('alert-triangle'), t('inUse.title')), h('span', { class: 'num muted' }, formatBytes(subtotal))),
       h('ul', null, items.map((l) => h('li', { class: 'dlg-line' },
         h('div', { class: 'dlg-line-main' }, h('span', { class: 'dlg-name', title: l.item.paths?.[0] }, l.item.name), h('span', { class: 'num' }, formatBytes(l.item.size))),
-        h('span', { class: 'muted small' }, inUseText(l.item.inUse))))),
+        h('span', { class: 'muted small' }, inUseText(l.item.inUse)), destBadge(l.item)))),
       h('label', { class: 'ack' }, h('input', { type: 'checkbox', class: 'chk', 'data-inuse': '', checked: withInUse, onchange: (e) => { withInUse = e.target.checked; paint(); list.querySelector('[data-inuse]')?.focus(); } }), h('span', null, t('inUse.confirm', { n: items.length }))));
   }
 
