@@ -11,6 +11,8 @@ import { measure } from '../catalog/util.js';
 
 const GB = 1024 ** 3;
 const HOUR = 3600000;
+/** Espera entre rodadas completas com o disco crítico: curta, mas sem varrer o disco sem parar quando não há mais o que tirar. */
+const ESPERA_CRITICO_H = 2;
 const gb = (b) => Math.round((b / GB) * 10) / 10;
 
 async function freeBytes(root) {
@@ -126,9 +128,11 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
   let estado = {};
   try { estado = JSON.parse(fs.readFileSync(estadoFile, 'utf8')); } catch { /* primeira vez */ }
   const busy = agora ? async () => null : deps.busy || ((o) => busyReason(cfg, o));
-  if (!agora && now - (estado.ultimaCompleta || 0) < cfg.intervaloHoras * HOUR) return { adiado: 'já rodou há pouco', naoComecou: true };
   const free = deps.freeBytes || (() => freeBytes(cfg.unidade));
-  const motivo = await busy({ durante: false, critico: (await free()) < cfg.criticoGB * GB });
+  const critico = (await free()) < cfg.criticoGB * GB;
+  const espera = critico ? Math.min(cfg.intervaloHoras, ESPERA_CRITICO_H) : cfg.intervaloHoras;
+  if (!agora && now - (estado.ultimaCompleta || 0) < espera * HOUR) return { adiado: 'já rodou há pouco', naoComecou: true };
+  const motivo = await busy({ durante: false, critico });
   if (motivo) return { adiado: motivo, naoComecou: true };
   const pausar = pauseCheck(() => busy({ durante: true }), deps.pausaMs);
   const unlock = lock(path.join(cfg.dados, 'auto.lock'));
