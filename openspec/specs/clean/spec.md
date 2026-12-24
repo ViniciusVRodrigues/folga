@@ -91,3 +91,10 @@ O app SHALL escrever em `%LOCALAPPDATA%\folga\limpezas.jsonl`, antes e depois de
 #### Scenario: Saber o que aconteceu
 - **WHEN** uma pasta some depois de uma limpeza
 - **THEN** o registro diz a que horas saiu e se foi para a Lixeira ou apagada de vez
+
+### Requirement: Consultar o registro
+O comando `folga limpezas` SHALL listar, só lendo `limpezas.jsonl` e `limpezas.jsonl.anterior`, as limpezas mais recentes primeiro (padrão 20; `--ultimas N` com N inteiro >= 1, senão sai com código 1 e mensagem em stderr). Cada limpeza mostra data e hora locais, item, tamanho, destino e caminhos; resultado diferente de `done` aparece como `falhou` com o motivo; `vai apagar` sem `feito` do mesmo item aparece como `interrompida`; linhas inválidas são ignoradas. Sem registro: `nenhuma limpeza registrada`, código 0. Não grava, não abre servidor nem navegador, não atualiza e não usa a rede.
+
+#### Scenario: Ver o que saiu
+- **WHEN** a pessoa roda `folga limpezas`
+- **THEN** vê cada limpeza uma vez, com `vai apagar` e `feito` unidos

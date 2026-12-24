@@ -13,6 +13,20 @@ if (args[0] === '--conferir') {
   process.exit(0);
 }
 
+if (args[0] === 'limpezas') {
+  // Só lê o registro local: não abre servidor nem navegador, não atualiza e não usa a rede.
+  const i = args.indexOf('--ultimas');
+  const n = i === -1 ? 20 : /^\d+$/.test(args[i + 1] ?? '') ? Number(args[i + 1]) : 0;
+  if (n < 1) {
+    console.error('folga: --ultimas precisa de um número inteiro maior que zero');
+    process.exit(1);
+  }
+  const { readCleanings, formatCleaning, limpezasFile } = await import('../src/clean/historico.js');
+  const list = readCleanings(limpezasFile()).slice(0, n);
+  console.log(list.length ? list.map(formatCleaning).join('\n\n') : 'nenhuma limpeza registrada');
+  process.exit(0);
+}
+
 /** Atualiza e, se mudou de versão, roda este mesmo comando nela. FOLGA_ATUALIZADO evita repetir. */
 async function updateAndRerun({ fetch = true } = {}) {
   if (args.includes('--sem-atualizar') || process.env.FOLGA_ATUALIZADO) return;
