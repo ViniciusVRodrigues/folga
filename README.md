@@ -33,6 +33,8 @@ O navegador abre sozinho em `http://127.0.0.1:<porta>`. Para escolher a porta: `
 
 **Lê o disco inteiro uma vez.** Depois disso, o folga usa o diário de mudanças do Windows para reler só as pastas que mudaram. O índice fica em `%LOCALAPPDATA%\folga\cache` e não sai do seu PC; pode apagar, ele se refaz.
 
+**Consultar o que saiu.** `folga limpezas` mostra no terminal as limpezas mais recentes (data, item, tamanho, destino e caminhos); `--ultimas N` muda as 20 padrão. Só lê o registro `%LOCALAPPDATA%\folga\limpezas.jsonl` (e o `.anterior`).
+
 ## Modo automático (opcional)
 `folga auto` roda sem tela, para uma tarefa agendada, e mantém uma meta de espaço livre no disco do sistema.
 

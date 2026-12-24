@@ -14,3 +14,4 @@
 | FOLGA-10 | Telas instantâneas: índice do disco atualizado pelo diário do Windows | Feito (PR #21, 86a65a5; segundo lote no PR #22, 5c2b24e) | `openspec/changes/archive/2026-12-23-telas-instantaneas` · issue #19 |
 | FOLGA-11 | Uso prático: leitura rápida com permissão, apagar pelo mapa e exclusão em paralelo | Feito (PR #24, 2b05e76); esperando a pessoa: aceitar o UAC para medir a leitura no C: | `openspec/changes/archive/2026-12-23-uso-pratico` · issue #23 |
 | FOLGA-12 | Projeto em uso não sai sem confirmação, registro do que foi apagado, e mapa na hora ao abrir | Feito (PR deste cartão) | sem change; `openspec/specs/clean/spec.md` e `auto/spec.md` · issue #25 |
+| FOLGA-13 | Comando `folga limpezas`: o que foi apagado, quando e para onde; cross-spawn 7.1.2 | Feito (PR deste cartão) | sem change; `openspec/specs/clean/spec.md` |
