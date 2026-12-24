@@ -240,10 +240,15 @@ test('disco crítico: a rotina começa mesmo com a CPU ocupada; com folga, adia'
 
 test('intervaloHoras: depois de uma rodada completa, a próxima espera', async () => {
   const s = setup('intervalo', { remover: true, intervaloHoras: 12 });
-  const run = (horas) => runAuto({ configPath: s.configPath, env: s.env, now: Date.now() + horas * 3600000, deps: deps(200, []) });
+  const run = (horas, livreGB = 200) => runAuto({ configPath: s.configPath, env: s.env, now: Date.now() + horas * 3600000, deps: deps(livreGB, []) });
   assert.equal((await run(0)).naoComecou, undefined);
   assert.equal((await run(1)).naoComecou, true);
   assert.equal((await run(13)).naoComecou, undefined);
+  // disco crítico: não espera as 12 h, mas também não roda sem parar
+  assert.equal((await run(14, 10)).naoComecou, true);
+  assert.equal((await run(17)).naoComecou, true);
+  assert.equal((await run(17, 10)).naoComecou, undefined);
+  assert.equal((await run(18, 10)).naoComecou, true);
 });
 
 test('quando ceder o PC: uso recente, ociosidade ilegível, RAM curta ou CPU ocupada', async () => {
