@@ -3,7 +3,7 @@
 Dê folga ao seu disco. O **folga** é um app local para Windows que mostra o que pesa no disco e ajuda a liberar espaço com segurança: arquivos temporários, caches de shader da placa de vídeo, caches de navegador e de apps, lixo de desenvolvimento (`node_modules`, `dist`, `target`, caches de npm/pip/NuGet…), jogos parados e arquivos grandes.
 
 - **Roda só no seu PC.** O servidor escuta apenas em `127.0.0.1`, protegido por um token aleatório. Sem telemetria: a única chamada de rede é a que busca atualizações no GitHub.
-- **Nada apaga sozinho, salvo o modo automático que você liga.** Na tela, você marca o que quer limpar e confirma. Por padrão, tudo vai para a Lixeira. Apagar de vez só existe para itens que se refazem sozinhos, e também pede confirmação.
+- **Nada apaga sozinho, salvo o modo automático que você liga.** Na tela, você marca o que quer limpar e confirma. Por padrão, o que se refaz sozinho (caches, `node_modules` sem uso) é apagado de vez, porque a Lixeira é bem mais lenta e só devolve o espaço quando é esvaziada; na confirmação dá para trocar para a Lixeira. Todo o resto, e o que é de projeto em uso, vai sempre para a Lixeira.
 - **Apague direto do mapa.** Marque arquivos e pastas em "O que pesa" ou em "Arquivos grandes" (Shift+clique, Ctrl+A, Delete, botão direito). Eles vão para a Lixeira.
 - **Leitura rápida opcional.** "Ler em segundos" pede permissão ao Windows para um leitor, que só lê, percorrer a tabela de arquivos do disco.
 - **Explica cada item:** o que é, quanto ocupa, o risco e o que acontece depois de limpar.

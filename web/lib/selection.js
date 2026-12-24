@@ -31,19 +31,23 @@ export function safePreselect(categories) {
 /** Grupo dos arquivos e pastas escolhidos no mapa e em "Arquivos grandes". */
 export const PICKS = 'picks';
 
+/** Só o que se refaz sozinho pode sair de vez; de projeto em uso, nem isso: vai para a Lixeira. */
 export function canChooseMode(item) {
-  return item.regenerable === true && item.action === 'clean' && item.permanent !== true;
+  return item.regenerable === true && !item.inUse && item.action === 'clean' && item.permanent !== true;
 }
+
+/** O que se refaz sai de vez: a Lixeira é muito mais lenta e não devolve o espaço. `modeOf` manda o resto para a Lixeira. */
+export const DEFAULT_MODE = 'delete';
 
 export function createSelection() {
   const modes = new Map(); // id -> 'trash' | 'delete'
   return {
     has: (id) => modes.has(id),
-    add(id) { if (!modes.has(id)) modes.set(id, 'trash'); },
+    add(id) { if (!modes.has(id)) modes.set(id, DEFAULT_MODE); },
     remove(id) { modes.delete(id); },
-    toggle(id) { if (modes.has(id)) modes.delete(id); else modes.set(id, 'trash'); return modes.has(id); },
+    toggle(id) { if (modes.has(id)) modes.delete(id); else modes.set(id, DEFAULT_MODE); return modes.has(id); },
     clear() { modes.clear(); },
-    replace(ids) { modes.clear(); for (const id of ids) modes.set(id, 'trash'); },
+    replace(ids) { modes.clear(); for (const id of ids) modes.set(id, DEFAULT_MODE); },
     setAll(mode) { for (const id of modes.keys()) modes.set(id, mode === 'delete' ? 'delete' : 'trash'); },
     setMode(id, mode) { if (modes.has(id)) modes.set(id, mode === 'delete' ? 'delete' : 'trash'); },
     rawMode: (id) => modes.get(id),

@@ -43,6 +43,7 @@ test('só o que sai de vez e não se refaz exige confirmação explícita', () =
   assert.ok(med);
   const sel = createSelection();
   sel.add(med.item.id);
+  sel.setAll('trash');
   assert.equal(buildModel(sel, categories).needsAck, false, 'da Lixeira dá para voltar');
   const cats = [{ id: 'c', name: 'C', items: [{ ...med.item, permanent: true }] }];
   const model = buildModel(sel, cats);
@@ -68,6 +69,17 @@ test('projeto em uso ou mexido há pouco não entra no botão de limpar, e só v
   assert.deepEqual(buildRequest(sel, idx).map((x) => x.id), ['velho']);
   assert.deepEqual([buildModel(sel, cats).total, buildModel(sel, cats, idx, true).total], [10, 20]);
   assert.deepEqual(buildRequest(sel, idx, true).map((x) => [x.id, x.confirmInUse]), [['uso', true], ['velho', undefined]]);
+});
+
+test('sem escolher nada, o que se refaz sai de vez; o resto e o projeto em uso vão para a Lixeira', () => {
+  const it = (id, o) => ({ id, name: id, size: 1, risk: 'low', action: 'clean', paths: ['C:\\' + id], ...o });
+  const idx = indexItems([{ id: 'c', name: 'C', items: [it('cache', { regenerable: true }), it('download', { regenerable: false }), it('uso', { regenerable: true, inUse: 'session' })] }]);
+  const sel = createSelection();
+  sel.replace([...idx.keys()]);
+  const pedido = () => buildRequest(sel, idx, true).map((x) => [x.id, x.mode, !!x.confirmPermanent]);
+  assert.deepEqual(pedido(), [['cache', 'delete', true], ['download', 'trash', false], ['uso', 'trash', false]]);
+  sel.setAll('trash');
+  assert.deepEqual(pedido().map((x) => x[1]), ['trash', 'trash', 'trash']);
 });
 
 test('pasta marcada no mapa já leva o que está dentro dela', () => {

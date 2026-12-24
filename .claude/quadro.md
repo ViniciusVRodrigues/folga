@@ -15,3 +15,5 @@
 | FOLGA-11 | Uso prático: leitura rápida com permissão, apagar pelo mapa e exclusão em paralelo | Feito (PR #24, 2b05e76); esperando a pessoa: aceitar o UAC para medir a leitura no C: | `openspec/changes/archive/2026-12-23-uso-pratico` · issue #23 |
 | FOLGA-12 | Projeto em uso não sai sem confirmação, registro do que foi apagado, e mapa na hora ao abrir | Feito (PR deste cartão) | sem change; `openspec/specs/clean/spec.md` e `auto/spec.md` · issue #25 |
 | FOLGA-13 | Comando `folga limpezas`: o que foi apagado, quando e para onde; cross-spawn 7.1.2 | Feito (PR deste cartão) | sem change; `openspec/specs/clean/spec.md` |
+| FOLGA-14 | Exclusão rápida: o que se refaz sozinho sai de vez por padrão. Medido: Lixeira 11,8 s, folga 1,7 s, nativo 1,2 a 1,6 s (3.200 arquivos); reescrever em Rust não compensa | Feito (PR deste cartão) | sem change; `openspec/specs/clean/spec.md` e `ui/spec.md` |
+| FOLGA-15 | Disco crítico espera no máximo 2 h entre as rodadas do modo automático | Feito (PR #28, 6d84646) | sem change; `openspec/specs/auto/spec.md` |

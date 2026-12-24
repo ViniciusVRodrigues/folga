@@ -3,8 +3,8 @@
 ## Purpose
 TBD - created by archiving change mvp-folga. Update Purpose after archive.
 ## Requirements
-### Requirement: Limpeza confirmada, Lixeira por padrão
-A limpeza SHALL acontecer só por `POST /api/clean`, depois da confirmação na UI. O modo padrão SHALL ser a Lixeira. O modo `delete` SHALL ser aceito só para itens `regenerable`. Antes de limpar, o servidor SHALL marcar `permanent: true` nos itens que o Windows apagaria de vez (Lixeira desligada ou item acima da cota).
+### Requirement: Limpeza confirmada, Lixeira para o que não se refaz
+A limpeza SHALL acontecer só por `POST /api/clean`, depois da confirmação na UI. O modo padrão da API SHALL ser a Lixeira; a tela SHALL pedir `delete` para o que se refaz sozinho e não é de projeto em uso, salvo se a pessoa escolher a Lixeira. O modo `delete` SHALL ser aceito só para itens `regenerable`. Antes de limpar, o servidor SHALL marcar `permanent: true` nos itens que o Windows apagaria de vez (Lixeira desligada ou item acima da cota).
 
 #### Scenario: Item de teste vai para a Lixeira
 - **WHEN** um item de teste é limpo no modo `trash`
