@@ -145,11 +145,12 @@ async function adminDirOf(repo, wtPath) {
   return null;
 }
 
-/** `git status` com ignorados (-z). Devolve { dirty: [...], ignored: [...] } em caminhos relativos com '/'. */
+/** `git status` com ignorados (-z). Devolve { dirty, ignored, missing } (missing: versionado que só falta na pasta) em caminhos relativos com '/'. */
 async function statusOf(wtPath) {
   const out = await git(wtPath, ['status', '--porcelain=v1', '-z', '--ignored=matching', '--untracked-files=all']);
   const dirty = [];
   const ignored = [];
+  const missing = [];
   const parts = out.split('\0');
   for (let i = 0; i < parts.length; i++) {
     const e = parts[i];
@@ -157,10 +158,11 @@ async function statusOf(wtPath) {
     const code = e.slice(0, 2);
     const rel = e.slice(3);
     if (code === '!!') ignored.push(rel);
+    else if (code === ' D') missing.push(rel);
     else dirty.push(rel);
     if (code[0] === 'R' || code[0] === 'C') i++; // -z: o nome de origem vem no campo seguinte
   }
-  return { dirty, ignored };
+  return { dirty, ignored, missing };
 }
 
 /** Ref da branch principal do remoto: origin/HEAD ou a primeira que existir. */
@@ -228,6 +230,7 @@ async function evaluate(wt, repo, ctx) {
     const hidden = await hiddenChanges(o.path);
     if (hidden.length) return stay('sujo', { arquivos: hidden.slice(0, 10) });
   } catch { return stay('erro-git'); }
+  o.faltando = st.missing.length;
   const principal = await ctx.principal(repo);
   if (!principal) return stay('sem-principal');
   o.principal = principal;
@@ -274,6 +277,8 @@ async function removeOne(o, links) {
     const { failed } = await removeTree(abs);
     if (failed.length) throw Object.assign(new Error(`${failed[0].path}: ${failed[0].reason}`), { code: 'PARTIAL' });
   }
+  // arquivo versionado que faltava volta do índice, sem sobrescrever nenhum que exista: o git só remove worktree limpo
+  if (o.faltando) await gitTry(o.path, ['checkout-index', '-a', '-q']);
   await git(o.repo, ['worktree', 'remove', o.path]); // sem --force: o git recusa se sobrou algo sujo
 }
 

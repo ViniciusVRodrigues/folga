@@ -129,12 +129,14 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
   try { estado = JSON.parse(fs.readFileSync(estadoFile, 'utf8')); } catch { /* primeira vez */ }
   const busy = agora ? async () => null : deps.busy || ((o) => busyReason(cfg, o));
   const free = deps.freeBytes || (() => freeBytes(cfg.unidade));
-  const critico = (await free()) < cfg.criticoGB * GB;
-  const espera = critico ? Math.min(cfg.intervaloHoras, ESPERA_CRITICO_H) : cfg.intervaloHoras;
+  const livre = await free();
+  const critico = livre < cfg.criticoGB * GB;
+  const emergencia = livre < cfg.emergenciaGB * GB;
+  const espera = emergencia ? 0 : critico ? Math.min(cfg.intervaloHoras, ESPERA_CRITICO_H) : cfg.intervaloHoras;
   if (!agora && now - (estado.ultimaCompleta || 0) < espera * HOUR) return { adiado: 'já rodou há pouco', naoComecou: true };
-  const motivo = await busy({ durante: false, critico });
+  const motivo = await busy({ durante: false, critico, emergencia });
   if (motivo) return { adiado: motivo, naoComecou: true };
-  const pausar = pauseCheck(() => busy({ durante: true }), deps.pausaMs);
+  const pausar = pauseCheck(async () => busy({ durante: true, emergencia: (await free()) < cfg.emergenciaGB * GB }), deps.pausaMs);
   const unlock = lock(path.join(cfg.dados, 'auto.lock'));
   if (!unlock) return { ocupado: true };
   try {
@@ -146,6 +148,12 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
     const apertado = livreAntes < cfg.metaLivreGB * GB;
     const modo = livreAntes < cfg.criticoGB * GB ? 'critico' : apertado ? 'apertado' : 'normal';
 
+    // antes dos worktrees: é o que mais libera, e avaliar dezenas deles leva minutos
+    await runCommons({
+      pausar, apertado, remover, now, env, record, dockerCfg: cfg.docker,
+      ...(deps.docker ? { docker: deps.docker } : {}), ...(deps.dockerCmd ? { dockerCmd: deps.dockerCmd } : {}), ...(deps.command ? { command: deps.command } : {}),
+    });
+
     const wt = await runWorktrees({
       roots: cfg.raizes, excluir: cfg.excluir, refaziveis: cfg.refaziveis, diasParado: apertado ? Math.max(1, Math.ceil(cfg.diasParado / 2)) : cfg.diasParado,
       remover, now, pausar, ...(deps.worktrees || {}),
@@ -155,10 +163,6 @@ export async function runAuto({ configPath = defaultConfigPath(), env = process.
         record({ tipo: 'worktree', caminho: w.path, bytes: w.bytes || 0, resultado: w.decision, motivo: w.reason, branch: w.branch, guarda: w.guarda });
       }
     }
-    if (!(await pausar())) await runCommons({
-      apertado, remover, now, env, record, dockerCfg: cfg.docker,
-      ...(deps.docker ? { docker: deps.docker } : {}), ...(deps.dockerCmd ? { dockerCmd: deps.dockerCmd } : {}), ...(deps.command ? { command: deps.command } : {}),
-    });
     const artefatos = (await pausar()) ? [] : await runArtifacts(cfg.artefatos, { remover, now, env, record, ...(deps.trash ? { trash: deps.trash } : {}) });
     const livreDepois = await free();
     const cresceram = cfg.medir.length && !(await pausar()) ? await measureDirs(cfg.medir, path.join(cfg.dados, 'tamanhos.csv'), quando, pausar) : [];

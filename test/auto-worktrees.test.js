@@ -97,6 +97,19 @@ test('sujo (modificado, não versionado ou escondido por assume-unchanged) fica'
   assert.ok(fs.existsSync(path.join(a, 'README.md')) && fs.existsSync(path.join(b, 'novo.txt')));
 });
 
+test('só faltam arquivos versionados: sai, porque o git guarda todos; com outra mudança junto, fica', async () => {
+  const r = makeRepo('faltando');
+  const a = r.add('a');
+  const b = r.add('b');
+  for (const p of [a, b]) fs.rmSync(path.join(p, 'README.md'));
+  write(path.join(b, 'meu.txt'), 'só existe aqui');
+  const res = await runWorktrees(opts({ roots: [r.base] }));
+  assert.equal(find(res, a).decision, 'removido', JSON.stringify(find(res, a)));
+  assert.equal(fs.existsSync(a), false);
+  assert.equal(find(res, b).reason, 'sujo');
+  assert.ok(fs.existsSync(path.join(b, 'meu.txt')));
+});
+
 test('não mergeado, e commit feito depois do squash, ficam', async () => {
   const r = makeRepo('naomerge');
   const a = r.add('a');

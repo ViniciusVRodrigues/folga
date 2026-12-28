@@ -17,7 +17,7 @@ TBD - created by archiving change modo-automatico. Update Purpose after archive.
 ### Requirement: Worktree só sai quando é seguro
 O modo automático SHALL remover um worktree git só quando ele cumpre todas estas condições:
 - não é o principal nem está travado;
-- o status está limpo;
+- o status está limpo, sem contar arquivo versionado que só falta na pasta (o git o tem);
 - todo arquivo ignorado é refazível;
 - o conteúdo já está contido na branch principal;
 - está parado há `diasParado` dias;
@@ -33,6 +33,10 @@ A remoção SHALL usar `git worktree remove` sem `--force` e SHALL manter a bran
 #### Scenario: Sujo ou não mergeado
 - **WHEN** o worktree tem arquivo modificado, não versionado ou escondido por `assume-unchanged`/`skip-worktree`, ou tem um commit que a principal não contém
 - **THEN** ele fica, com o motivo `sujo` ou `nao-mergeado`
+
+#### Scenario: Só faltam arquivos versionados
+- **WHEN** a única diferença do worktree são arquivos versionados apagados da pasta
+- **THEN** ele pode sair; os arquivos voltam do índice antes, sem sobrescrever nenhum que exista
 
 #### Scenario: Arquivo ignorado que não se refaz
 - **WHEN** o worktree tem um `.env` ignorado pelo git
@@ -69,6 +73,10 @@ A remoção SHALL usar `git worktree remove` sem `--force` e SHALL manter a bran
 ### Requirement: Meta de espaço livre e avisos
 A cada execução, o modo automático SHALL limpar o que é seguro. Abaixo de `metaLivreGB`, SHALL apertar os prazos. A rotina SHALL avisar na tela só o que pede decisão da pessoa, e o mesmo aviso SHALL não se repetir em 24 h.
 
+#### Scenario: Pasta grande no Temp
+- **WHEN** uma pasta do Temp ou de rascunho do Claude tem milhares de arquivos e nenhum foi mexido dentro do prazo
+- **THEN** ela sai como as outras; um arquivo recente em qualquer nível a mantém
+
 #### Scenario: Registro
 - **WHEN** a rotina remove algo
 - **THEN** cada item fica registrado em `acoes.jsonl`, com caminho, bytes e resultado
@@ -78,11 +86,15 @@ A cada execução, o modo automático SHALL limpar o que é seguro. Abaixo de `m
 - **THEN** cada execução grava em `tamanhos.csv` o tamanho de cada subpasta, e o relatório mostra o que mais cresceu desde a anterior
 
 ### Requirement: Ceder o PC a quem está usando
-O modo automático SHALL rodar na prioridade mais baixa do sistema. SHALL não começar com a pessoa usando o PC, com a CPU ocupada ou com pouca RAM livre, e SHALL parar no próximo passo se a pessoa voltar ou a RAM apertar no meio. Com o espaço livre abaixo de `criticoGB`, a CPU ocupada SHALL deixar de adiar; a pessoa e a RAM continuam valendo. Depois de uma rodada completa, SHALL esperar `intervaloHoras`; abaixo de `criticoGB`, no máximo 2 horas. `--agora` ignora essa espera.
+O modo automático SHALL rodar na prioridade mais baixa do sistema. SHALL não começar com a pessoa usando o PC, com a CPU ocupada ou com pouca RAM livre, e SHALL parar no próximo passo se a pessoa voltar ou a RAM apertar no meio. Com o espaço livre abaixo de `criticoGB`, a CPU ocupada SHALL deixar de adiar; a pessoa e a RAM continuam valendo. Abaixo de `emergenciaGB`, nada SHALL adiar nem interromper. Depois de uma rodada completa, SHALL esperar `intervaloHoras`; abaixo de `criticoGB`, no máximo 2 horas; abaixo de `emergenciaGB`, nenhuma. `--agora` ignora essa espera.
 
 #### Scenario: PC em uso
 - **WHEN** houve teclado ou mouse há menos de `ociosoMin` minutos, ou não dá para saber
 - **THEN** a rotina não varre nem apaga nada e tenta na próxima vez
+
+#### Scenario: Disco quase zerado
+- **WHEN** o espaço livre está abaixo de `emergenciaGB` e a pessoa está usando o PC
+- **THEN** a rotina roda e só volta a ceder quando o espaço passa desse valor
 
 #### Scenario: A pessoa volta no meio
 - **WHEN** a pessoa volta a usar o PC durante a execução

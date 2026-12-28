@@ -16,33 +16,36 @@ export const TEMP_CACHES = ['jest', 'metro-cache', 'node-compile-cache', 'hyperf
 const readdir = (p) => fs.promises.readdir(p, { withFileTypes: true }).catch(() => []);
 const lstat = (p) => fs.promises.lstat(p).catch(() => null);
 
-/** Data mais recente dentro de `p` (até `depth` níveis e `budget` entradas; sem seguir links). */
-export async function newestDeep(p, { depth = 4, budget = 3000 } = {}) {
+/**
+ * Algo em `p` foi mexido de `since` para cá? Olha a árvore inteira, sem seguir links, e para no primeiro arquivo recente:
+ * um limite de entradas deixaria de fora justamente as pastas maiores.
+ */
+export async function touchedSince(p, since) {
   const st = await lstat(p);
-  if (!st) return 0;
-  let newest = st.mtimeMs;
-  if (!st.isDirectory()) return newest;
-  const left = { n: budget };
-  async function go(dir, d) {
-    for (const e of await readdir(dir)) {
-      if (left.n-- <= 0) { newest = Infinity; return; } // grande demais para saber: trata como recente
-      const c = path.join(dir, e.name);
-      const s = await lstat(c);
-      if (s) newest = Math.max(newest, s.mtimeMs);
-      if (e.isDirectory() && !e.isSymbolicLink() && d < depth) await go(c, d + 1);
+  if (!st || st.mtimeMs >= since) return !!st;
+  if (!st.isDirectory()) return false;
+  const dirs = [p];
+  while (dirs.length) {
+    const dir = dirs.pop();
+    const ents = await readdir(dir);
+    for (let i = 0; i < ents.length; i += 64) {
+      const part = ents.slice(i, i + 64);
+      const stats = await Promise.all(part.map((e) => lstat(path.join(dir, e.name))));
+      if (stats.some((s) => s && s.mtimeMs >= since)) return true;
+      for (const e of part) if (e.isDirectory() && !e.isSymbolicLink()) dirs.push(path.join(dir, e.name));
     }
   }
-  await go(p, 1);
-  return newest;
+  return false;
 }
 
 /** Filhos de `dir` sem nada mexido desde `before` (olhando dentro das pastas). */
-async function staleChildren(dir, before, filter = () => true) {
+async function staleChildren(dir, before, filter = () => true, pausar = async () => null) {
   const out = [];
   for (const e of await readdir(dir)) {
     if (!filter(e)) continue;
+    if (await pausar()) break;
     const p = path.join(dir, e.name);
-    if ((await newestDeep(p)) < before) out.push(p);
+    if (!(await touchedSince(p, before))) out.push(p);
   }
   return out;
 }
@@ -58,8 +61,9 @@ async function busy(p) {
 }
 
 /** Remove (ou simula) cada caminho depois do checkPath sob `root`. */
-async function removeAll(kind, paths, root, { remover, env, record }) {
+async function removeAll(kind, paths, root, { remover, env, record, pausar }) {
   for (const p of paths) {
+    if (await pausar()) return;
     const chk = await checkPath(p, { allowedRoot: root, env });
     if (!chk.ok) { record({ tipo: kind, caminho: p, resultado: `pulado:${chk.reason}` }); continue; }
     const bytes = (await measure([p])).size;
@@ -132,12 +136,12 @@ export async function runDocker(cfg = {}, { remover, now = Date.now(), record, d
   }
 }
 
-/** Lixo que se refaz sozinho. `apertado` encurta os prazos e inclui caches de pacote. */
-export async function runCommons({ apertado, remover, now = Date.now(), env = process.env, record, docker = dockerUp, dockerCmd = dockerDefault, dockerCfg = {}, command = runCommand }) {
+/** Lixo que se refaz sozinho. `apertado` encurta os prazos e inclui caches de pacote. `pausar` devolve um motivo quando é hora de parar. */
+export async function runCommons({ apertado, remover, now = Date.now(), env = process.env, record, docker = dockerUp, dockerCmd = dockerDefault, dockerCfg = {}, command = runCommand, pausar = async () => null }) {
   const L = locationsFor(env);
-  const ctx = { remover, env, record };
+  const ctx = { remover, env, record, pausar };
   const tempCut = now - (apertado ? 1 : 3) * DAY;
-  const tempItems = await staleChildren(L.temp, tempCut, (e) => e.name.toLowerCase() !== 'claude' && !TEMP_CACHES.includes(e.name));
+  const tempItems = await staleChildren(L.temp, tempCut, (e) => e.name.toLowerCase() !== 'claude' && !TEMP_CACHES.includes(e.name), pausar);
   await removeAll('temp', tempItems, L.temp, ctx);
   const caches = [];
   for (const n of TEMP_CACHES) {
@@ -151,7 +155,8 @@ export async function runCommons({ apertado, remover, now = Date.now(), env = pr
   // aqui só saem subpastas sem nada mexido há dias e que não estão em uso.
   const ct = path.join(L.temp, 'claude');
   for (const parent of [ct, path.join(ct, 's')]) {
-    for (const p of await staleChildren(parent, tempCut, (e) => e.isDirectory() && !e.isSymbolicLink() && !(parent === ct && e.name === 's'))) {
+    for (const p of await staleChildren(parent, tempCut, (e) => e.isDirectory() && !e.isSymbolicLink() && !(parent === ct && e.name === 's'), pausar)) {
+      if (await pausar()) return;
       if (await busy(p)) { record({ tipo: 'claude-temp', caminho: p, resultado: 'pulado:in-use' }); continue; }
       const bytes = (await measure([p])).size;
       if (!remover) { record({ tipo: 'claude-temp', caminho: p, bytes, resultado: 'simulado' }); continue; }
@@ -160,8 +165,9 @@ export async function runCommons({ apertado, remover, now = Date.now(), env = pr
     }
   }
 
+  if (await pausar()) return;
   if (await docker()) await runDocker(dockerCfg, { remover, now, record, docker: dockerCmd });
-  if (!apertado) return;
+  if (!apertado || await pausar()) return;
 
   if (remover) {
     const r = await command({ file: 'npm', args: ['cache', 'clean', '--force'] });
@@ -169,10 +175,10 @@ export async function runCommons({ apertado, remover, now = Date.now(), env = pr
   } else record({ tipo: 'npm-cache', caminho: 'npm cache clean --force', resultado: 'simulado' });
   const gradle = path.join(L.home, '.gradle');
   for (const sub of ['caches', 'daemon', path.join('wrapper', 'dists')]) {
-    await removeAll('gradle', await staleChildren(path.join(gradle, sub), now - 30 * DAY, (e) => e.isDirectory()), gradle, ctx);
+    await removeAll('gradle', await staleChildren(path.join(gradle, sub), now - 30 * DAY, (e) => e.isDirectory(), pausar), gradle, ctx);
   }
   const dumps = path.join(L.localAppData, 'CrashDumps');
-  await removeAll('crashdumps', await staleChildren(dumps, now - DAY, (e) => e.isFile()), dumps, ctx);
+  await removeAll('crashdumps', await staleChildren(dumps, now - DAY, (e) => e.isFile(), pausar), dumps, ctx);
 }
 
 /** Pastas de uma regra de artefatos: `pastas` (lista) ou `pasta`. */

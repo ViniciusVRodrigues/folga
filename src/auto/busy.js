@@ -34,9 +34,11 @@ const SENSORS = { idleSeconds, cpuPct, freeRam: () => os.freemem() };
 /**
  * Por que a rotina deve esperar agora, ou null. `durante`: a rotina já está rodando, então a CPU
  * (que inclui a dela) não conta. `critico`: disco quase cheio, então a CPU também não conta, senão um PC
- * que compila o dia todo nunca seria limpo. Sem conseguir ler a ociosidade, considera que a pessoa está usando.
+ * que compila o dia todo nunca seria limpo. `emergencia`: disco quase zerado, em que os programas da pessoa já falham;
+ * nada adia. Sem conseguir ler a ociosidade, considera que a pessoa está usando.
  */
-export async function busyReason({ ociosoMin, cpuMax, ramLivreGB }, { durante = false, critico = false, sensors = SENSORS } = {}) {
+export async function busyReason({ ociosoMin, cpuMax, ramLivreGB }, { durante = false, critico = false, emergencia = false, sensors = SENSORS } = {}) {
+  if (emergencia) return null;
   if (sensors.freeRam() < ramLivreGB * GB) return 'pouca RAM livre';
   if (ociosoMin > 0) {
     let s = 0;
