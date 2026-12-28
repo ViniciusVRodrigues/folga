@@ -108,7 +108,10 @@ test('com "remover" e disco crítico: remove o seguro, tira só os rascunhos par
   const recent = new Date(now - 3600000);
   fs.utimesSync(path.join(s.env.TEMP, 'novo.tmp'), recent, recent);
   fs.utimesSync(path.join(s.env.TEMP, 'claude', 'sessao', 'a.txt'), recent, recent);
-  write(path.join(s.env.TEMP, 'claude', 's', 'velha', 'b.txt'));
+  // mais arquivos do que qualquer limite de leitura razoável: pasta grande também sai
+  for (let i = 0; i < 3200; i++) write(path.join(s.env.TEMP, 'claude', 's', 'velha', 'quadros', `${i}.jpg`), '');
+  write(path.join(s.env.TEMP, 'claude', 's', 'funda', 'a', 'b', 'c', 'd', 'e', 'novo.txt'));
+  fs.utimesSync(path.join(s.env.TEMP, 'claude', 's', 'funda', 'a', 'b', 'c', 'd', 'e', 'novo.txt'), recent, recent);
   const res = await runAuto({ configPath: s.configPath, env: s.env, now, deps: deps(10, calls) });
   assert.equal(res.modo, 'critico');
   assert.equal(fs.existsSync(s.wt), false);
@@ -116,6 +119,7 @@ test('com "remover" e disco crítico: remove o seguro, tira só os rascunhos par
   assert.ok(fs.existsSync(path.join(s.env.TEMP, 'novo.tmp')));
   assert.ok(fs.existsSync(path.join(s.env.TEMP, 'claude', 'sessao', 'a.txt')), 'rascunho de sessão ativa fica');
   assert.equal(fs.existsSync(path.join(s.env.TEMP, 'claude', 's', 'velha')), false, 'rascunho parado sai');
+  assert.ok(fs.existsSync(path.join(s.env.TEMP, 'claude', 's', 'funda')), 'arquivo recente, por mais fundo que esteja, segura a pasta');
   assert.equal(calls.length, 1);
   assert.match(calls[0], /GB livres/);
   const again = await runAuto({ configPath: s.configPath, env: s.env, now: now + 3600000, deps: deps(10, calls) });
@@ -238,6 +242,15 @@ test('disco crítico: a rotina começa mesmo com a CPU ocupada; com folga, adia'
   assert.equal((await run(10)).naoComecou, undefined);
 });
 
+test('disco quase zerado: limpa mesmo com a pessoa no PC; acima disso, cede', async () => {
+  const s = setup('emergencia', { remover: true, intervaloHoras: 12 });
+  const run = (livreGB, extra = {}) => runAuto({ configPath: s.configPath, env: s.env, now: Date.now() + 10 * DAY, deps: { ...deps(livreGB, []), pausaMs: 0, busy: async ({ emergencia }) => (emergencia ? null : 'PC em uso'), ...extra } });
+  assert.equal((await run(12)).naoComecou, true);
+  assert.equal((await run(4)).adiado, null);
+  assert.equal(fs.existsSync(s.wt), false);
+  assert.equal((await run(4)).naoComecou, undefined, 'não espera o intervalo');
+});
+
 test('intervaloHoras: depois de uma rodada completa, a próxima espera', async () => {
   const s = setup('intervalo', { remover: true, intervaloHoras: 12 });
   const run = (horas, livreGB = 200) => runAuto({ configPath: s.configPath, env: s.env, now: Date.now() + horas * 3600000, deps: deps(livreGB, []) });
@@ -265,4 +278,5 @@ test('quando ceder o PC: uso recente, ociosidade ilegível, RAM curta ou CPU ocu
   assert.equal(await why({ cpuPct: async () => 90 }, critico), null);
   assert.equal(await why({ idleSeconds: async () => 30 }, critico), 'PC em uso');
   assert.equal(await why({ freeRam: () => GB }, critico), 'pouca RAM livre');
+  assert.equal(await why({ idleSeconds: async () => 0, freeRam: () => GB }, { durante: true, emergencia: true }), null, 'disco quase zerado: nada adia');
 });
